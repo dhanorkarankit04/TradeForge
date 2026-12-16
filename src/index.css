@@ -1,0 +1,221 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #F5F7FC;
+  --surface: #FFFFFF;
+  --surface-secondary: #EDF1F8;
+  --primary: #6C63B5;
+  --on-primary: #FFFFFF;
+  --primary-soft: #E8E5FA;
+  --secondary: #B8C9ED;
+  --success: #28765C;
+  --success-soft: #DDF3E9;
+  --danger: #B64E68;
+  --danger-ink: #993A52;
+  --danger-soft: #F4D7DF;
+  --warning: #A87932;
+  --warning-ink: #855D21;
+  --warning-soft: #F8EACD;
+  --text-primary: #263248;
+  --text-secondary: #5B6B82;
+  --border: #E0E5EF;
+}
+
+/* Default Dark Palette: Midnight Lavender */
+[data-theme="dark"],
+.dark {
+  --background: #141B2D;
+  --surface: #202A3E;
+  --surface-secondary: #29344A;
+  --primary: #B7A9F4;
+  --on-primary: #141B2D;
+  --primary-soft: #302B49;
+  --secondary: #A3B9ED;
+  --success: #8DD6BA;
+  --success-soft: #203D39;
+  --danger: #E6A3B5;
+  --danger-ink: #E6A3B5;
+  --danger-soft: #472D3C;
+  --warning: #E9CB91;
+  --warning-ink: #E9CB91;
+  --warning-soft: #40382C;
+  --text-primary: #EDF0F7;
+  --text-secondary: #9AA9BF;
+  --border: #354059;
+}
+
+/* Dark Palette: RAL 6019 - Pastel Green (#6A8D54, #83A86C, #9EBB8C, #B9CEAC, #D4E1CC, #EFF4EC) */
+.dark[data-dark-palette="pastel-green"],
+[data-theme="dark"][data-dark-palette="pastel-green"] {
+  --background: #121913;
+  --surface: #1A241B;
+  --surface-secondary: #233125;
+  --primary: #9EBB8C;
+  --on-primary: #121913;
+  --primary-soft: #27382A;
+  --secondary: #B9CEAC;
+  --success: #83A86C;
+  --success-soft: #1F3223;
+  --danger: #E2A0AA;
+  --danger-ink: #E7AAB3;
+  --danger-soft: #3C242A;
+  --warning: #E1C88F;
+  --warning-ink: #E1C88F;
+  --warning-soft: #383123;
+  --text-primary: #EFF4EC;
+  --text-secondary: #B9CEAC;
+  --border: #334636;
+}
+
+/* Dark Palette: Obsidian Amber */
+.dark[data-dark-palette="obsidian-amber"],
+[data-theme="dark"][data-dark-palette="obsidian-amber"] {
+  --background: #161412;
+  --surface: #211E1B;
+  --surface-secondary: #2C2824;
+  --primary: #DFB977;
+  --on-primary: #161412;
+  --primary-soft: #383022;
+  --secondary: #C9B294;
+  --success: #90C8A0;
+  --success-soft: #203428;
+  --danger: #E39AA0;
+  --danger-ink: #E39AA0;
+  --danger-soft: #3E2528;
+  --warning: #E8C77D;
+  --warning-ink: #E8C77D;
+  --warning-soft: #3C321F;
+  --text-primary: #F4EFE9;
+  --text-secondary: #B5AAA0;
+  --border: #3A342E;
+}
+
+/* Dark Palette: Nordic Ocean */
+.dark[data-dark-palette="nordic-ocean"],
+[data-theme="dark"][data-dark-palette="nordic-ocean"] {
+  --background: #101A21;
+  --surface: #18252F;
+  --surface-secondary: #21323F;
+  --primary: #82C4D4;
+  --on-primary: #101A21;
+  --primary-soft: #1F3744;
+  --secondary: #A1C6DB;
+  --success: #86D1B8;
+  --success-soft: #1C3733;
+  --danger: #E6A0AE;
+  --danger-ink: #E6A0AE;
+  --danger-soft: #3D2631;
+  --warning: #E5C98E;
+  --warning-ink: #E5C98E;
+  --warning-soft: #393224;
+  --text-primary: #EAF2F6;
+  --text-secondary: #9BB2C2;
+  --border: #2D4150;
+}
+
+/* Dark Palette: Graphite Rose */
+.dark[data-dark-palette="graphite-rose"],
+[data-theme="dark"][data-dark-palette="graphite-rose"] {
+  --background: #16161A;
+  --surface: #202026;
+  --surface-secondary: #2A2A32;
+  --primary: #DF9EB4;
+  --on-primary: #16161A;
+  --primary-soft: #392832;
+  --secondary: #B9B2D8;
+  --success: #8ED1B5;
+  --success-soft: #21362F;
+  --danger: #EA98A8;
+  --danger-ink: #EA98A8;
+  --danger-soft: #40262F;
+  --warning: #E6C78C;
+  --warning-ink: #E6C78C;
+  --warning-soft: #3A3224;
+  --text-primary: #F1EFF5;
+  --text-secondary: #A6A4B4;
+  --border: #373742;
+}
+
+@theme inline {
+  --color-bg: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-secondary: var(--surface-secondary);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-primary-soft: var(--primary-soft);
+  --color-secondary: var(--secondary);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-danger: var(--danger);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-warning-ink: var(--warning-ink);
+  --color-warning-soft: var(--warning-soft);
+  --color-ink: var(--text-primary);
+  --color-ink-muted: var(--text-secondary);
+  --color-line: var(--border);
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--background);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  button,
+  [role="button"],
+  select,
+  input,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+/* Ensure crisp WCAG AA/AAA text contrast on pastel primary buttons in dark themes */
+.dark .bg-primary.text-white {
+  color: var(--on-primary);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

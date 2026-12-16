@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build & bundler outputs
+build/
+dist/
+coverage/
+.vite/
+.turbo/
+.cache/
+*.tsbuildinfo
+
+# Environment & secrets (NEVER commit real keys or private signing keys)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.crt
+secrets/
+
+# Local AI Studio workspace metadata & chat scratch uploads
+.aistudio/
+public/assets/aistudio/
+
+# Runtime backups & temporary files
+deploy/backups/*
+!deploy/backups/.gitkeep
+tmp/
+temp/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

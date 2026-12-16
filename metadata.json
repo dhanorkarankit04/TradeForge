@@ -1,0 +1,6 @@
+{
+  "name": "TradeForge",
+  "description": "Personal Indian stock research, technical analysis, strategy intelligence, and trade planning platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

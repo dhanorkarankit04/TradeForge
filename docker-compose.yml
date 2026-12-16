@@ -1,0 +1,85 @@
+services:
+  tradeforge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tradeforge-app
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      TRADEFORGE_PUBLIC_KEY: ${TRADEFORGE_PUBLIC_KEY:-}
+      TRADEFORGE_LICENSE_KEY: ${TRADEFORGE_LICENSE_KEY:-}
+      TRADEFORGE_CONTACT_EMAIL: ${TRADEFORGE_CONTACT_EMAIL:-dhanorkarankit04@gmail.com}
+      DATABASE_URL: postgres://${POSTGRES_USER:-tradeforge}:${POSTGRES_PASSWORD:-change_me_in_env}@postgres:5432/${POSTGRES_DB:-tradeforge}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - tradeforge_net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: tradeforge-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tradeforge}
+      POSTGRES_USER: ${POSTGRES_USER:-tradeforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/backups:/backups
+    networks:
+      - tradeforge_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tradeforge} -d ${POSTGRES_DB:-tradeforge}"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: tradeforge-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redisdata:/data
+    networks:
+      - tradeforge_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: tradeforge-nginx
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./nginx/tradeforge.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      tradeforge:
+        condition: service_healthy
+    networks:
+      - tradeforge_net
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  tradeforge_net:
+    driver: bridge
