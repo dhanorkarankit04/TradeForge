@@ -16,6 +16,7 @@ import {
 } from './chartIndicators';
 
 export type PatternDirectionFilter = 'all' | 'bullish' | 'bearish';
+export type IndicatorPanelPosition = 'right' | 'left';
 
 export interface ChartOverlayToggles {
   maCrossover: boolean;
@@ -39,6 +40,7 @@ export interface UserChartConfig {
   magnetEnabled: boolean;
   showDrawingRail: boolean;
   showDrawingsDrawer: boolean;
+  indicatorPanelPosition: IndicatorPanelPosition;
 }
 
 export interface SavedChartTemplate {
@@ -121,6 +123,7 @@ export function getDefaultUserChartConfig(studioMode = false): UserChartConfig {
     magnetEnabled: true,
     showDrawingRail: true,
     showDrawingsDrawer: studioMode,
+    indicatorPanelPosition: 'right',
   };
 }
 
@@ -301,6 +304,8 @@ export function loadUserChartConfig(studioMode = false): UserChartConfig {
       typeof stored.showDrawingsDrawer === 'boolean'
         ? stored.showDrawingsDrawer
         : defaults.showDrawingsDrawer,
+    indicatorPanelPosition:
+      stored.indicatorPanelPosition === 'left' ? 'left' : 'right',
   };
 }
 

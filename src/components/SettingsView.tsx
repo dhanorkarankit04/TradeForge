@@ -827,7 +827,7 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                   <div>
                     <div className="font-medium text-ink mb-2">Default Price Series Style</div>
                     <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
@@ -841,7 +841,7 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
                           key={val}
                           type="button"
                           onClick={() => handlePatchChartConfig({ chartType: val })}
-                          className={`px-3.5 py-1.5 rounded-md font-medium whitespace-nowrap cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-md font-medium whitespace-nowrap cursor-pointer ${
                             chartConfig.chartType === val
                               ? 'bg-surface text-primary font-semibold'
                               : 'text-ink-muted hover:text-ink'
@@ -868,6 +868,35 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
                           }`}
                         >
                           {tf}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="font-medium text-ink mb-2">On-Chart Indicator Position</div>
+                    <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                      {(
+                        [
+                          ['right', 'Chart Right'],
+                          ['left', 'Chart Left'],
+                        ] as const
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() =>
+                            handlePatchChartConfig({
+                              indicatorPanelPosition: val,
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-md font-medium whitespace-nowrap cursor-pointer ${
+                            chartConfig.indicatorPanelPosition === val
+                              ? 'bg-surface text-primary font-semibold'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {label}
                         </button>
                       ))}
                     </div>
