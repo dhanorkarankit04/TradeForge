@@ -14,8 +14,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 
-# Create non-root runtime user
-RUN addgroup -S tradeforge && adduser -S tradeforge -G tradeforge
+# Create non-root runtime user with writable home directory for license vault
+RUN addgroup -S tradeforge && adduser -S -h /home/tradeforge tradeforge -G tradeforge \
+  && mkdir -p /home/tradeforge/.tradeforge \
+  && chown -R tradeforge:tradeforge /home/tradeforge
 
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/node_modules ./node_modules
@@ -30,6 +32,6 @@ USER tradeforge
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
+  CMD sh -c 'wget -qO- "http://127.0.0.1:${PORT:-3000}/api/health" || exit 1'
 
-CMD ["npx", "tsx", "server.ts"]
+CMD ["./node_modules/.bin/tsx", "server.ts"]

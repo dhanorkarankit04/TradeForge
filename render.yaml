@@ -1,0 +1,25 @@
+# Render Blueprint for TradeForge (Full-Stack Live NSE / BSE Server + React SPA)
+# Deploy from GitHub: https://dashboard.render.com -> New -> Blueprint -> Select this repository.
+services:
+  - type: web
+    name: tradeforge
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Optional: Add your Gemini API key in Render Dashboard for server-side AI research briefs
+      - key: GEMINI_API_KEY
+        sync: false
+      # Optional: Pre-configure a permanent signed license key (recommended on ephemeral free tier)
+      - key: TRADEFORGE_LICENSE_KEY
+        sync: false
+      # Optional: Set your Owner Studio password & contact email
+      - key: TRADEFORGE_OWNER_PASSWORD
+        sync: false
+      - key: TRADEFORGE_CONTACT_EMAIL
+        sync: false
