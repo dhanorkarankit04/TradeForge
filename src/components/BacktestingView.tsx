@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { loadPageState, savePageState } from '../engine/pageState';
 import { formatINR, formatIST } from '../engine/risk';
 import { TradeForgeStore } from '../store/useTradeForgeStore';
 import { BacktestConfig, BacktestResult, UniverseId } from '../types/tradeforge';
@@ -37,27 +38,56 @@ export function BacktestingView({ store, onInspectChart }: BacktestingViewProps)
     darkPalette,
   } = store;
 
-  const [config, setConfig] = useState<BacktestConfig>({
-    strategyId: strategies[0]?.id ?? '',
-    mode: 'universe',
-    symbol: instruments[0]?.symbol ?? 'RELIANCE',
-    universe: 'NIFTY_50',
-    initialCapital: 500000,
-    riskPercent: 1.5,
-    maxOpenPositions: 5,
-    maxHoldingBars: 25,
-    slippagePct: 0.15,
-    brokeragePerOrder: 20,
-    conservativeSameBarSlFirst: true,
-    walkForwardTrainRatio: 0.7,
-  });
+  const btDefaults = store.workspaceDefaults.backtest;
+  const defaultSym = store.workspaceDefaults.general.defaultSymbol;
+
+  const savedBacktest = useMemo(() => {
+    const defaultCfg: BacktestConfig = {
+      strategyId: strategies[0]?.id ?? '',
+      mode: btDefaults.mode,
+      symbol: instruments.some((i) => i.symbol === defaultSym)
+        ? defaultSym
+        : instruments[0]?.symbol ?? 'RELIANCE',
+      universe: btDefaults.universe,
+      initialCapital: store.riskDefaults.virtualCapital,
+      riskPercent: store.riskDefaults.riskPercent,
+      maxOpenPositions: btDefaults.maxOpenPositions,
+      maxHoldingBars: btDefaults.maxHoldingBars,
+      slippagePct: store.riskDefaults.slippagePct,
+      brokeragePerOrder: btDefaults.brokeragePerOrder,
+      conservativeSameBarSlFirst: btDefaults.conservativeSameBarSlFirst,
+      walkForwardTrainRatio: btDefaults.walkForwardTrainRatio,
+    };
+    const loaded = loadPageState<{
+      config: Partial<BacktestConfig>;
+      tradeFilter: 'All' | 'Winners' | 'Losers' | 'In-Sample' | 'Out-of-Sample';
+    }>('backtesting', {
+      config: defaultCfg,
+      tradeFilter: 'All',
+    });
+    const mergedCfg: BacktestConfig = { ...defaultCfg, ...(loaded.config ?? {}) };
+    if (!strategies.some((s) => s.id === mergedCfg.strategyId)) {
+      mergedCfg.strategyId = strategies[0]?.id ?? '';
+    }
+    if (!instruments.some((i) => i.symbol === mergedCfg.symbol)) {
+      mergedCfg.symbol = defaultCfg.symbol;
+    }
+    return { config: mergedCfg, tradeFilter: loaded.tradeFilter };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const [config, setConfig] = useState<BacktestConfig>(() => savedBacktest.config);
 
   const [selectedRunId, setSelectedRunId] = useState<string | null>(
     backtestHistory[0]?.id ?? null
   );
   const [tradeFilter, setTradeFilter] = useState<
     'All' | 'Winners' | 'Losers' | 'In-Sample' | 'Out-of-Sample'
-  >('All');
+  >(() => savedBacktest.tradeFilter);
+
+  useEffect(() => {
+    savePageState('backtesting', { config, tradeFilter });
+  }, [config, tradeFilter]);
 
   const activeResult: BacktestResult | null = useMemo(() => {
     if (backtestHistory.length === 0) return null;

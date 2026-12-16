@@ -4,15 +4,18 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import {
+  fetchAllNiftyConstituents,
   fetchLiveBatchDaily,
   fetchLiveChart,
   fetchLiveIndexChart,
   fetchLiveIndices,
   fetchLiveMonthlyHistory,
+  fetchLiveNiftyConstituents,
   fetchLiveTicksFast,
   normalizeExchange,
   normalizeSymbol,
   normalizeTimeframe,
+  TrackedNiftyIndexCode,
 } from './server/marketData.ts';
 import {
   generateAllDocsPackPdf,
@@ -381,6 +384,50 @@ async function startServer() {
       res.json(result);
     } catch {
       res.status(502).json({ error: 'Failed to load live NSE/BSE benchmark index chart.' });
+    }
+  });
+
+  app.get('/api/market/index-constituents', async (req, res) => {
+    const rawIndex = typeof req.query.index === 'string' ? req.query.index.trim().toUpperCase() : 'ALL';
+    const bypassCache = req.query.refresh === '1';
+    const validIds: TrackedNiftyIndexCode[] = ['NIFTY_50', 'NIFTY_100', 'NIFTY_200', 'NIFTY_500'];
+
+    try {
+      if (rawIndex !== 'ALL') {
+        if (!validIds.includes(rawIndex as TrackedNiftyIndexCode)) {
+          res.status(400).json({
+            error: 'Unsupported index. Use NIFTY_50, NIFTY_100, NIFTY_200, NIFTY_500, or ALL.',
+          });
+          return;
+        }
+        const single = await fetchLiveNiftyConstituents(
+          rawIndex as TrackedNiftyIndexCode,
+          bypassCache
+        );
+        if (!single) {
+          res.status(502).json({
+            error: `Unable to fetch live NSE constituent CSV for ${rawIndex} right now.`,
+          });
+          return;
+        }
+        res.json({
+          fetchedAtUtc: single.fetchedAtUtc,
+          indices: { [single.indexId]: single },
+          failedIndices: [],
+        });
+        return;
+      }
+
+      const payload = await fetchAllNiftyConstituents(bypassCache);
+      if (Object.keys(payload.indices).length === 0) {
+        res.status(502).json({
+          error: 'Unable to reach official NSE Indices constituent CSV feed right now.',
+        });
+        return;
+      }
+      res.json(payload);
+    } catch {
+      res.status(502).json({ error: 'Failed to fetch live NSE index constituent lists.' });
     }
   });
 

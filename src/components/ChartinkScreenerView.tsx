@@ -50,6 +50,7 @@ import {
   resetAllChartinkPrompts,
   saveAllChartinkPrompts,
 } from '../engine/chartinkFormula';
+import { loadPageState, savePageState } from '../engine/pageState';
 import { formatCompactNumber, formatINR } from '../engine/risk';
 import { TradeForgeStore } from '../store/useTradeForgeStore';
 import { OHLCVCandle, Timeframe } from '../types/tradeforge';
@@ -630,20 +631,65 @@ export function ChartinkScreenerView({
   onOpenChartStudio,
   onPlanTrade,
 }: ChartinkScreenerViewProps) {
+  const chartinkDefaults = store.workspaceDefaults.chartink;
+
   // Editable Prompt Library (all 9 defaults + user edits + custom prompts)
   const [prompts, setPrompts] = useState<ChartinkPromptItem[]>(() => loadAllChartinkPrompts());
-  const [selectedPromptId, setSelectedPromptId] = useState<string>(
-    () => loadAllChartinkPrompts()[0]?.id ?? ''
+  const savedPage = useMemo(() => {
+    const all = loadAllChartinkPrompts();
+    const defaultPrompt =
+      (chartinkDefaults.defaultPromptId
+        ? all.find((p) => p.id === chartinkDefaults.defaultPromptId)
+        : null) ??
+      all[0] ??
+      null;
+    const loaded = loadPageState<{
+      selectedPromptId: string;
+      useAltPrompt: boolean;
+      formulaText: string;
+      timeframe: Timeframe;
+      crossoverLookback: 1 | 3 | 5;
+      universeKey: ScreenerUniverseKey;
+      sectorFilter: string;
+      confluenceOnly: boolean;
+      autoRescanSec: 0 | 30 | 60;
+      searchQuery: string;
+      sortBy: 'changePct' | 'rsi14' | 'distVwapPct' | 'volRatio' | 'symbol';
+      sortAsc: boolean;
+    }>('chartink-screener', {
+      selectedPromptId: defaultPrompt?.id ?? '',
+      useAltPrompt: false,
+      formulaText: defaultPrompt?.prompt ?? '',
+      timeframe: chartinkDefaults.defaultTimeframe,
+      crossoverLookback: chartinkDefaults.crossoverLookback,
+      universeKey: chartinkDefaults.defaultUniverse,
+      sectorFilter: 'ALL',
+      confluenceOnly: chartinkDefaults.confluenceOnly,
+      autoRescanSec: chartinkDefaults.autoRescanSec,
+      searchQuery: '',
+      sortBy: chartinkDefaults.defaultSortBy,
+      sortAsc: chartinkDefaults.defaultSortAsc,
+    });
+    const validPrompt = all.find((p) => p.id === loaded.selectedPromptId) ?? defaultPrompt;
+    return {
+      ...loaded,
+      selectedPromptId: validPrompt?.id ?? loaded.selectedPromptId,
+      formulaText: loaded.formulaText?.trim() ? loaded.formulaText : (validPrompt?.prompt ?? ''),
+    };
+    // Only read once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const [selectedPromptId, setSelectedPromptId] = useState<string>(() => savedPage.selectedPromptId);
+  const [useAltPrompt, setUseAltPrompt] = useState(() => savedPage.useAltPrompt);
+  const [formulaText, setFormulaText] = useState<string>(() => savedPage.formulaText);
+  const [timeframe, setTimeframe] = useState<Timeframe>(() => savedPage.timeframe);
+  const [crossoverLookback, setCrossoverLookback] = useState<1 | 3 | 5>(
+    () => savedPage.crossoverLookback
   );
-  const [useAltPrompt, setUseAltPrompt] = useState(false);
-  const [formulaText, setFormulaText] = useState<string>(
-    () => loadAllChartinkPrompts()[0]?.prompt ?? ''
-  );
-  const [timeframe, setTimeframe] = useState<Timeframe>('1D');
-  const [crossoverLookback, setCrossoverLookback] = useState<1 | 3 | 5>(3);
 
   // Stock Universe Selection (NIFTY 50, NIFTY 100, NIFTY 200, Sectoral, Tracked, Custom)
-  const [universeKey, setUniverseKey] = useState<ScreenerUniverseKey>('NIFTY_50');
+  const [universeKey, setUniverseKey] = useState<ScreenerUniverseKey>(() => savedPage.universeKey);
   const [customUniverse, setCustomUniverse] = useState<UniverseStockMeta[]>(() =>
     loadCustomUniverseSymbols()
   );
@@ -665,17 +711,48 @@ export function ChartinkScreenerView({
   const [savedToast, setSavedToast] = useState<string | null>(null);
 
   // Table Filters, Auto-Rescan & Hover Preview
-  const [sectorFilter, setSectorFilter] = useState<string>('ALL');
-  const [confluenceOnly, setConfluenceOnly] = useState(false);
-  const [autoRescanSec, setAutoRescanSec] = useState<0 | 30 | 60>(0);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [sectorFilter, setSectorFilter] = useState<string>(() => savedPage.sectorFilter);
+  const [confluenceOnly, setConfluenceOnly] = useState(() => savedPage.confluenceOnly);
+  const [autoRescanSec, setAutoRescanSec] = useState<0 | 30 | 60>(() => savedPage.autoRescanSec);
+  const [searchQuery, setSearchQuery] = useState(() => savedPage.searchQuery);
   const [sortBy, setSortBy] = useState<'changePct' | 'rsi14' | 'distVwapPct' | 'volRatio' | 'symbol'>(
-    'changePct'
+    () => savedPage.sortBy
   );
-  const [sortAsc, setSortAsc] = useState(false);
+  const [sortAsc, setSortAsc] = useState(() => savedPage.sortAsc);
   const [showSyntaxHelp, setShowSyntaxHelp] = useState(false);
   const [addedWatchSymbol, setAddedWatchSymbol] = useState<string | null>(null);
   const [bulkAddingWatchlist, setBulkAddingWatchlist] = useState(false);
+
+  // Always persist last Chartink page settings automatically
+  useEffect(() => {
+    savePageState('chartink-screener', {
+      selectedPromptId,
+      useAltPrompt,
+      formulaText,
+      timeframe,
+      crossoverLookback,
+      universeKey,
+      sectorFilter,
+      confluenceOnly,
+      autoRescanSec,
+      searchQuery,
+      sortBy,
+      sortAsc,
+    });
+  }, [
+    selectedPromptId,
+    useAltPrompt,
+    formulaText,
+    timeframe,
+    crossoverLookback,
+    universeKey,
+    sectorFilter,
+    confluenceOnly,
+    autoRescanSec,
+    searchQuery,
+    sortBy,
+    sortAsc,
+  ]);
   const [openingSymbol, setOpeningSymbol] = useState<string | null>(null);
   const [hoveredPreview, setHoveredPreview] = useState<{
     symbol: string;
@@ -1192,14 +1269,40 @@ export function ChartinkScreenerView({
     }
   };
 
+  const targetWatchlist = useMemo(() => {
+    const preferredId = store.workspaceDefaults.chartink.targetWatchlistId;
+    return (
+      (preferredId ? store.watchlists.find((w) => w.id === preferredId) : null) ??
+      store.watchlists[0] ??
+      null
+    );
+  }, [store.watchlists, store.workspaceDefaults.chartink.targetWatchlistId]);
+
+  const handleSaveCurrentAsDefaults = () => {
+    store.updateWorkspaceDefaults(
+      {
+        chartink: {
+          defaultUniverse: universeKey,
+          defaultTimeframe: timeframe,
+          defaultPromptId: selectedPromptId,
+          crossoverLookback,
+          autoRescanSec,
+          defaultSortBy: sortBy,
+          defaultSortAsc: sortAsc,
+          confluenceOnly,
+        },
+      },
+      `Saved Chartink defaults (${activeUniverseLabel} · ${timeframe} · ${crossoverLookback} bar lookback).`
+    );
+  };
+
   const handleQuickAddWatchlist = async (symbol: string) => {
-    const firstWl = store.watchlists[0];
-    if (!firstWl) return;
+    if (!targetWatchlist) return;
     if (!store.instruments.some((i) => i.symbol === symbol)) {
       await store.addLiveInstrument(symbol);
     }
     store.addSymbolToWatchlist(
-      firstWl.id,
+      targetWatchlist.id,
       symbol,
       `Matched Chartink scan: ${activePromptItem?.name ?? formulaText}`
     );
@@ -1208,8 +1311,7 @@ export function ChartinkScreenerView({
   };
 
   const handleBulkAddToWatchlist = async () => {
-    const firstWl = store.watchlists[0];
-    if (!firstWl || displayedRows.length === 0 || bulkAddingWatchlist) return;
+    if (!targetWatchlist || displayedRows.length === 0 || bulkAddingWatchlist) return;
     setBulkAddingWatchlist(true);
     try {
       const batch = displayedRows.slice(0, 25);
@@ -1218,9 +1320,9 @@ export function ChartinkScreenerView({
         if (!store.instruments.some((i) => i.symbol === r.symbol)) {
           await store.addLiveInstrument(r.symbol);
         }
-        store.addSymbolToWatchlist(firstWl.id, r.symbol, note);
+        store.addSymbolToWatchlist(targetWatchlist.id, r.symbol, note);
       }
-      showToast(`Added ${batch.length} stocks to ${firstWl.name}`);
+      showToast(`Added ${batch.length} stocks to ${targetWatchlist.name}`);
     } finally {
       setBulkAddingWatchlist(false);
     }
@@ -1410,6 +1512,16 @@ export function ChartinkScreenerView({
               <option value={60}>Auto: 60s</option>
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={handleSaveCurrentAsDefaults}
+            title="Save current universe, timeframe, prompt, lookback, rescan & sort as your Chartink defaults"
+            className="h-8 px-2.5 rounded-lg border border-line bg-surface text-ink-muted hover:text-primary hover:border-primary text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>Set Default</span>
+          </button>
 
           <button
             type="button"
@@ -2044,12 +2156,12 @@ export function ChartinkScreenerView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              {displayedRows.length > 0 && store.watchlists[0] && (
+              {displayedRows.length > 0 && targetWatchlist && (
                 <button
                   type="button"
                   onClick={() => void handleBulkAddToWatchlist()}
                   disabled={bulkAddingWatchlist}
-                  title={`Add matched stocks to ${store.watchlists[0].name}`}
+                  title={`Add matched stocks to ${targetWatchlist.name}`}
                   className="h-7 px-2.5 rounded-md border border-line bg-surface hover:border-primary hover:text-primary text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {bulkAddingWatchlist ? (
@@ -2058,7 +2170,7 @@ export function ChartinkScreenerView({
                     <BookmarkPlus className="h-3 w-3" />
                   )}
                   <span>
-                    Add {Math.min(displayedRows.length, 25)} to Watchlist
+                    Add {Math.min(displayedRows.length, 25)} to {targetWatchlist.name}
                   </span>
                 </button>
               )}
@@ -2384,7 +2496,7 @@ export function ChartinkScreenerView({
       </div>
 
       {/* Floating Candlestick Mini-Chart Preview on Row Hover */}
-      {hoveredRow && hoveredPreview && (
+      {store.workspaceDefaults.chartink.hoverPreviewEnabled && hoveredRow && hoveredPreview && (
         <HoverChartPreview
           row={hoveredRow}
           timeframe={timeframe}

@@ -18,6 +18,7 @@ import {
   SEASONALITY_MONTHS,
   SeasonalityCell,
 } from '../engine/seasonality';
+import { loadPageState, savePageState } from '../engine/pageState';
 import { formatINR } from '../engine/risk';
 import { TradeForgeStore } from '../store/useTradeForgeStore';
 import { ExchangeId, OHLCVCandle } from '../types/tradeforge';
@@ -65,13 +66,52 @@ export function SeasonalityView({
   initialSymbol,
   onSelectStock,
 }: SeasonalityViewProps) {
-  const [selectedTarget, setSelectedTarget] = useState<string>(initialSymbol || 'NIFTY 50');
+  const generalDefaults = store.workspaceDefaults.general;
+  const savedSeasonality = useMemo(
+    () =>
+      loadPageState<{
+        selectedTarget: string;
+        startYear: number;
+        textSize: PineTextSize;
+        colorMode: 'classic' | 'heatmap';
+        showAnnualCol: boolean;
+        sortOrder: 'asc' | 'desc';
+      }>('seasonality', {
+        selectedTarget: generalDefaults.seasonalityTarget || 'NIFTY 50',
+        startYear: generalDefaults.seasonalityStartYear,
+        textSize: 'auto',
+        colorMode: generalDefaults.seasonalityColorMode,
+        showAnnualCol: true,
+        sortOrder: generalDefaults.seasonalitySortOrder,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const [selectedTarget, setSelectedTarget] = useState<string>(
+    initialSymbol || savedSeasonality.selectedTarget || 'NIFTY 50'
+  );
   const [customTickerInput, setCustomTickerInput] = useState('');
-  const [startYear, setStartYear] = useState<number>(2000);
-  const [textSize, setTextSize] = useState<PineTextSize>('auto');
-  const [colorMode, setColorMode] = useState<'classic' | 'heatmap'>('classic');
-  const [showAnnualCol, setShowAnnualCol] = useState<boolean>(true);
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [startYear, setStartYear] = useState<number>(() => savedSeasonality.startYear);
+  const [textSize, setTextSize] = useState<PineTextSize>(() => savedSeasonality.textSize);
+  const [colorMode, setColorMode] = useState<'classic' | 'heatmap'>(
+    () => savedSeasonality.colorMode
+  );
+  const [showAnnualCol, setShowAnnualCol] = useState<boolean>(
+    () => savedSeasonality.showAnnualCol
+  );
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(() => savedSeasonality.sortOrder);
+
+  useEffect(() => {
+    savePageState('seasonality', {
+      selectedTarget,
+      startYear,
+      textSize,
+      colorMode,
+      showAnnualCol,
+      sortOrder,
+    });
+  }, [selectedTarget, startYear, textSize, colorMode, showAnnualCol, sortOrder]);
   const [selectedMonthIdx, setSelectedMonthIdx] = useState<number | null>(null);
   const [inspectedCell, setInspectedCell] = useState<SeasonalityCell | null>(null);
 

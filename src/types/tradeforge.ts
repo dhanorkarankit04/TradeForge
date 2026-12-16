@@ -1,3 +1,5 @@
+import type { ScreenerUniverseKey } from '../data/indianUniverses';
+
 export type Timeframe = '5m' | '15m' | '1H' | '1D' | '1W';
 export type ChartHistoryRange =
   | '1d'
@@ -85,6 +87,7 @@ export type NavViewId =
   | 'market-overview'
   | 'screener'
   | 'chartink-screener'
+  | 'index-rebalance'
   | 'stock-research'
   | 'chart-studio'
   | 'seasonality'
@@ -794,4 +797,94 @@ export interface BacktestResult {
   };
   durationMs: number;
 }
+
+/* ================= WORKSPACE & CHARTINK DEFAULT SETTINGS ================= */
+
+export type ChartinkSortKey = 'changePct' | 'rsi14' | 'distVwapPct' | 'volRatio' | 'symbol';
+export type ScreenerSortKey =
+  | 'symbol'
+  | 'close'
+  | 'changePct'
+  | 'rsi'
+  | 'rvol'
+  | 'score'
+  | 'pe'
+  | 'roce';
+
+export interface ChartinkDefaults {
+  defaultUniverse: ScreenerUniverseKey;
+  defaultTimeframe: Timeframe;
+  defaultPromptId: string; // '' means first prompt in library
+  crossoverLookback: 1 | 3 | 5;
+  autoRescanSec: 0 | 30 | 60;
+  defaultSortBy: ChartinkSortKey;
+  defaultSortAsc: boolean;
+  confluenceOnly: boolean;
+  hoverPreviewEnabled: boolean;
+  targetWatchlistId: string; // '' means first available watchlist
+}
+
+export interface ScreenerScannerDefaults {
+  screenerUniverse: UniverseId | 'ALL';
+  screenerLogic: 'AND' | 'OR';
+  screenerSortKey: ScreenerSortKey;
+  scannerUniverse: UniverseId;
+  defaultWatchlistId: string; // '' means first manual/available watchlist
+}
+
+export interface BacktestDefaults {
+  mode: 'single_stock' | 'universe';
+  universe: UniverseId;
+  maxOpenPositions: number;
+  maxHoldingBars: number;
+  brokeragePerOrder: number;
+  conservativeSameBarSlFirst: boolean;
+  walkForwardTrainRatio: number;
+}
+
+export interface GeneralModuleDefaults {
+  startupView: NavViewId;
+  defaultSymbol: string;
+  plannerTimeframe: Timeframe;
+  plannerEntryMethod: string;
+  plannerStopLossMethod: string;
+  plannerTargetMethod: string;
+  seasonalityTarget: string;
+  seasonalityStartYear: number;
+  seasonalityColorMode: 'classic' | 'heatmap';
+  seasonalitySortOrder: 'asc' | 'desc';
+}
+
+export interface WorkspaceDefaults {
+  chartink: ChartinkDefaults;
+  scanner: ScreenerScannerDefaults;
+  backtest: BacktestDefaults;
+  general: GeneralModuleDefaults;
+}
+
+/* ================= NIFTY 50 / 100 / 200 / 500 INDEX CHANGES ================= */
+
+export type TrackedNiftyIndexId = 'NIFTY_50' | 'NIFTY_100' | 'NIFTY_200' | 'NIFTY_500';
+
+export interface IndexConstituentItem {
+  symbol: string;
+  companyName: string;
+  sector: string;
+  isin?: string;
+}
+
+export interface IndexChangeEvent {
+  id: string;
+  indexId: TrackedNiftyIndexId;
+  symbol: string;
+  companyName: string;
+  sector: string;
+  action: 'ADDED' | 'REMOVED';
+  effectiveDate: string; // YYYY-MM-DD
+  detectedAtUtc: string;
+  source: 'Live NSE Sync' | 'NSE Rebalance' | 'Manual';
+  note: string;
+}
+
+
 

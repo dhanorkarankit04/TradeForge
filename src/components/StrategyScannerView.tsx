@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { History, Play, Scale } from 'lucide-react';
+import { loadPageState, savePageState } from '../engine/pageState';
 import { formatINR, formatIST } from '../engine/risk';
 import { TradeForgeStore } from '../store/useTradeForgeStore';
 import { UniverseId } from '../types/tradeforge';
@@ -17,11 +18,34 @@ export function StrategyScannerView({
 }: StrategyScannerViewProps) {
   const { strategies, scanRuns, executeScan, isScanning, tableDensity } = store;
 
-  const [selectedStrategyIds, setSelectedStrategyIds] = useState<string[]>(() =>
-    strategies.filter((s) => s.status === 'active').map((s) => s.id)
+  const [selectedStrategyIds, setSelectedStrategyIds] = useState<string[]>(() => {
+    const defaultIds = strategies.filter((s) => s.status === 'active').map((s) => s.id);
+    const saved = loadPageState<{ selectedStrategyIds: string[] }>('strategy-scanner', {
+      selectedStrategyIds: defaultIds,
+    }).selectedStrategyIds;
+    const valid = saved.filter((id) => strategies.some((s) => s.id === id && s.status !== 'archived'));
+    return valid.length > 0 ? valid : defaultIds;
+  });
+  const [universe, setUniverse] = useState<UniverseId>(
+    () =>
+      loadPageState<{ universe: UniverseId }>('strategy-scanner', {
+        universe: store.workspaceDefaults.scanner.scannerUniverse,
+      }).universe
   );
-  const [universe, setUniverse] = useState<UniverseId>('NIFTY_500');
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(
+    () =>
+      loadPageState<{ selectedRunId: string | null }>('strategy-scanner', {
+        selectedRunId: null,
+      }).selectedRunId
+  );
+
+  useEffect(() => {
+    savePageState('strategy-scanner', {
+      selectedStrategyIds,
+      universe,
+      selectedRunId,
+    });
+  }, [selectedStrategyIds, universe, selectedRunId]);
 
   const activeRun =
     (selectedRunId ? scanRuns.find((r) => r.id === selectedRunId) : scanRuns[0]) ?? null;

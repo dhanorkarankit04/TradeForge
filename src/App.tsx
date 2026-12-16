@@ -11,6 +11,7 @@ import {
   SettingsView,
 } from './components/DataSourcesAndSettingsView';
 import { DocumentsPdfView } from './components/DocumentsPdfView';
+import { IndexRebalanceView } from './components/IndexRebalanceView';
 import { LicenseGate } from './components/LicenseGate';
 import { PaperTradesView } from './components/PaperTradesView';
 import { ReportsAndFnOView } from './components/ReportsAndFnOView';
@@ -25,6 +26,7 @@ import { StrategyScannerView } from './components/StrategyScannerView';
 import { TopBar } from './components/TopBar';
 import { TradePlannerView } from './components/TradePlannerView';
 import { WatchlistsView } from './components/WatchlistsView';
+import { loadPageState, savePageState } from './engine/pageState';
 import { useTradeForgeStore } from './store/useTradeForgeStore';
 import {
   NavViewId,
@@ -50,6 +52,7 @@ const VIEW_LABELS: Record<NavViewId, string> = {
   'market-overview': 'Market Overview',
   screener: 'Stock Screener',
   'chartink-screener': 'Chartink Screener',
+  'index-rebalance': 'Nifty Index Changes',
   'stock-research': 'Stock Research',
   'chart-studio': 'Chart Studio',
   seasonality: 'Seasonality',
@@ -97,9 +100,32 @@ export default function App() {
   const [historyState, setHistoryState] = useState<{
     entries: NavHistoryEntry[];
     index: number;
-  }>({
-    entries: [INITIAL_NAV_ENTRY],
-    index: 0,
+  }>(() => {
+    const defaultSym = store.workspaceDefaults.general.defaultSymbol || 'RELIANCE';
+    const startView = store.workspaceDefaults.general.startupView || 'dashboard';
+    const savedShell = loadPageState<{
+      view: NavViewId;
+      selectedSymbol: string;
+      studioSymbol: string;
+      studioTimeframe?: Timeframe;
+    }>('app-shell', {
+      view: startView,
+      selectedSymbol: defaultSym,
+      studioSymbol: defaultSym,
+      studioTimeframe: undefined,
+    });
+    return {
+      entries: [
+        {
+          ...INITIAL_NAV_ENTRY,
+          view: savedShell.view || startView,
+          selectedSymbol: savedShell.selectedSymbol || defaultSym,
+          studioSymbol: savedShell.studioSymbol || defaultSym,
+          studioTimeframe: savedShell.studioTimeframe,
+        },
+      ],
+      index: 0,
+    };
   });
 
   const currentEntry = historyState.entries[historyState.index] ?? INITIAL_NAV_ENTRY;
@@ -111,7 +137,20 @@ export default function App() {
   const screenerSector = currentEntry.screenerSector;
   const plannerContext = currentEntry.plannerContext;
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => loadPageState<{ sidebarCollapsed: boolean }>('app-shell', { sidebarCollapsed: false }).sidebarCollapsed
+  );
+
+  // Always remember last active view, symbols & sidebar collapse state
+  useEffect(() => {
+    savePageState('app-shell', {
+      view: activeView === 'planned-roadmap' ? 'dashboard' : activeView,
+      selectedSymbol,
+      studioSymbol,
+      studioTimeframe,
+      sidebarCollapsed,
+    });
+  }, [activeView, selectedSymbol, studioSymbol, studioTimeframe, sidebarCollapsed]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [editingStrategy, setEditingStrategy] = useState<Strategy | null>(null);
   const [builderSeed, setBuilderSeed] = useState<{
@@ -342,6 +381,14 @@ export default function App() {
               onSelectStock={openStockResearch}
               onOpenChartStudio={openChartStudio}
               onPlanTrade={openTradePlanner}
+            />
+          )}
+
+          {activeView === 'index-rebalance' && (
+            <IndexRebalanceView
+              store={store}
+              onSelectStock={openStockResearch}
+              onOpenChartStudio={openChartStudio}
             />
           )}
 

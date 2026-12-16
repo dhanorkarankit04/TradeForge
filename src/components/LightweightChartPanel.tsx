@@ -1560,6 +1560,7 @@ export function LightweightChartPanel({
       },
       rightPriceScale: {
         borderColor,
+        minimumWidth: 72,
       },
       timeScale: {
         borderColor,
@@ -4789,6 +4790,410 @@ export function LightweightChartPanel({
   // Reference renderTick so React recalculates SVG pixel projections on every pan/zoom frame
   void renderTick;
 
+  const renderOnChartIndicatorLegend = () => (
+    <div className="w-fit min-w-[224px] max-w-full flex flex-col items-stretch gap-1 max-h-full">
+      {/* Controls bar: Collapse/Expand + Switch Left/Right on chart (same aligned order on both sides) */}
+      <div className="pointer-events-auto flex items-center justify-between gap-2 w-full shrink-0">
+        <button
+          type="button"
+          onClick={() => setLegendExpanded((v) => !v)}
+          title={legendExpanded ? 'Collapse indicators' : 'Expand indicators'}
+          aria-label={legendExpanded ? 'Collapse indicators' : 'Expand indicators'}
+          className="h-5 px-1.5 rounded border border-line/80 bg-surface/90 hover:bg-surface text-[10px] font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1 cursor-pointer shadow-2xs backdrop-blur-xs whitespace-nowrap"
+        >
+          <span>Indicators ({activeIndicators.length})</span>
+          {legendExpanded ? (
+            <ChevronUp className="h-3 w-3" />
+          ) : (
+            <ChevronDown className="h-3 w-3" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            handleShiftIndicatorPosition(
+              indicatorPanelPosition === 'right' ? 'left' : 'right'
+            )
+          }
+          title={
+            indicatorPanelPosition === 'right'
+              ? 'Move indicators to left side of chart'
+              : 'Move indicators to right side of chart'
+          }
+          className="h-5 px-1.5 rounded border border-line/80 bg-surface/90 hover:bg-surface hover:border-primary text-[10px] font-medium text-ink-muted hover:text-primary inline-flex items-center gap-1 cursor-pointer shadow-2xs backdrop-blur-xs whitespace-nowrap"
+        >
+          {indicatorPanelPosition === 'right' ? (
+            <>
+              <PanelLeft className="h-2.5 w-2.5" />
+              <span>Left</span>
+            </>
+          ) : (
+            <>
+              <PanelRight className="h-2.5 w-2.5" />
+              <span>Right</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {legendExpanded && (
+        <div className="pointer-events-auto flex flex-col items-stretch gap-1 text-[11px] leading-snug w-full overflow-y-auto pr-0.5">
+          {/* Auto Price Forecast Legend Row */}
+          {showAutoForecast && autoForecastProjection && (
+            <div className="group flex items-center justify-between gap-2.5 w-full rounded-md border border-line/65 bg-surface/90 backdrop-blur-xs px-2 py-0.5 shadow-2xs hover:bg-surface transition-colors text-ink">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="h-2 w-2 rounded-xs shrink-0 bg-primary" />
+                <span className="font-medium whitespace-nowrap truncate">
+                  Forecast ({forecastHorizon}b{' '}
+                  {forecastModel === 'momentum' ? 'EMA' : 'Lin'})
+                </span>
+              </div>
+              <div className="flex items-center justify-end gap-1.5 shrink-0">
+                <span
+                  className="font-mono tabular-nums font-medium whitespace-nowrap"
+                  style={{
+                    color:
+                      autoForecastProjection.changePct >= 0 ? '#089981' : '#F23645',
+                  }}
+                >
+                  {priceFormatter(autoForecastProjection.endMid)} (
+                  {autoForecastProjection.changePct >= 0 ? '+' : ''}
+                  {autoForecastProjection.changePct.toFixed(2)}%)
+                  {autoForecastTargetDate ? ` · ${autoForecastTargetDate}` : ''}
+                </span>
+                <span className="inline-flex items-center justify-end gap-1 w-[44px] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowForecastMenu((v) => !v)}
+                    title="Configure Auto Forecast"
+                    aria-label="Configure Auto Forecast"
+                    className="text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <Settings className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAutoForecast(false)}
+                    title="Hide Auto Forecast"
+                    aria-label="Hide Auto Forecast"
+                    className="text-ink-muted hover:text-danger-ink cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Candlestick Patterns Legend Row */}
+          <div
+            className={`group flex items-center justify-between gap-2.5 w-full rounded-md border border-line/65 bg-surface/90 backdrop-blur-xs px-2 py-0.5 shadow-2xs hover:bg-surface transition-colors ${
+              anyPatternsEnabled ? 'text-ink' : 'text-ink-muted/70'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className={`h-2 w-2 rounded-xs shrink-0 ${
+                  anyPatternsEnabled ? 'bg-primary/80' : 'bg-ink-muted/40'
+                }`}
+              />
+              <span className="font-medium whitespace-nowrap truncate">
+                Types of Candlesticks
+              </span>
+            </div>
+            <div className="flex items-center justify-end gap-1.5 shrink-0">
+              {anyPatternsEnabled && (
+                <span className="font-mono tabular-nums text-[10.5px] text-ink-muted whitespace-nowrap">
+                  ({totalPlottedPatterns})
+                </span>
+              )}
+              <span className="inline-flex items-center justify-end gap-1 w-[44px] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextOn = !anyPatternsEnabled;
+                    setOverlays((prev) => ({
+                      ...prev,
+                      candlestickPatterns: nextOn,
+                      chartPatterns: nextOn,
+                    }));
+                  }}
+                  title={
+                    anyPatternsEnabled
+                      ? 'Hide candlestick & chart patterns'
+                      : 'Show candlestick & chart patterns'
+                  }
+                  aria-label="Toggle candlestick patterns visibility"
+                  className="text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  {anyPatternsEnabled ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCandleSettings((s) => !s)}
+                  title="Select specific candlestick & chart patterns"
+                  aria-label="Select candlestick patterns"
+                  className="opacity-65 group-hover:opacity-100 text-ink-muted hover:text-primary cursor-pointer transition-opacity"
+                >
+                  <Settings className="h-3 w-3" />
+                </button>
+              </span>
+            </div>
+          </div>
+
+          {/* MA Crossover Strategy Legend Row */}
+          {overlays.maCrossover && (
+            <div className="group flex items-center justify-between gap-2.5 w-full rounded-md border border-line/65 bg-surface/90 backdrop-blur-xs px-2 py-0.5 shadow-2xs hover:bg-surface transition-colors">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="h-2 w-2 rounded-xs shrink-0 bg-[#2563EB]" />
+                <span className="font-medium text-ink whitespace-nowrap truncate">
+                  MA Cross {maCrossoverConfig.fastLength}/{maCrossoverConfig.slowLength}{' '}
+                  {maCrossoverConfig.maType}
+                </span>
+              </div>
+              <div className="flex items-center justify-end gap-1.5 shrink-0">
+                {maCrossoverResult.fastMA[activeBarIndex] !== null && (
+                  <span className="font-mono tabular-nums font-semibold text-[#2563EB] whitespace-nowrap">
+                    {maCrossoverResult.fastMA[activeBarIndex]!.toFixed(2)}
+                  </span>
+                )}
+                {maCrossoverResult.slowMA[activeBarIndex] !== null && (
+                  <span className="font-mono tabular-nums font-semibold text-[#DC2626] whitespace-nowrap">
+                    {maCrossoverResult.slowMA[activeBarIndex]!.toFixed(2)}
+                  </span>
+                )}
+                <span className="inline-flex items-center justify-end gap-1 w-[44px] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => toggle('maCrossover')}
+                    title="Hide MA Crossover Strategy"
+                    aria-label="Hide MA Crossover Strategy"
+                    className="opacity-65 group-hover:opacity-100 text-ink-muted hover:text-ink cursor-pointer transition-opacity"
+                  >
+                    <Eye className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowMACrossoverPanel((v) => !v)}
+                    title="Configure MA Crossover Strategy"
+                    aria-label="Configure MA Crossover Strategy"
+                    className="opacity-65 group-hover:opacity-100 text-ink-muted hover:text-primary cursor-pointer transition-opacity"
+                  >
+                    <Settings className="h-3 w-3" />
+                  </button>
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Active & Hidden Overlay Indicators Stack */}
+          {overlayIndicators.map((ind) => {
+            const comp = computedIndicators.get(ind.id);
+            const isEditing = editingIndicatorId === ind.id;
+            const valueEntries = comp
+              ? comp.lines
+                  .map((l) => ({
+                    key: l.key,
+                    val: activeBarIndex >= 0 ? l.values[activeBarIndex] ?? null : null,
+                    color: l.color,
+                  }))
+                  .filter(
+                    (x): x is { key: string; val: number; color: string } => x.val !== null
+                  )
+              : [];
+            return (
+              <div
+                key={ind.id}
+                className={`group flex items-center justify-between gap-2.5 w-full rounded-md border backdrop-blur-xs px-2 py-0.5 shadow-2xs transition-colors ${
+                  isEditing
+                    ? 'border-primary bg-primary-soft/90 text-ink'
+                    : ind.visible
+                      ? 'border-line/65 bg-surface/90 hover:bg-surface text-ink'
+                      : 'border-line/45 bg-surface/70 text-ink-muted/65 hover:bg-surface/90'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="h-2 w-2 rounded-xs shrink-0"
+                    style={{ backgroundColor: ind.color }}
+                  />
+                  <span className="font-medium whitespace-nowrap truncate">
+                    {formatIndicatorTitle(ind)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-end gap-1.5 shrink-0">
+                  {ind.visible &&
+                    valueEntries.slice(0, 3).map((entry) => (
+                      <span
+                        key={entry.key}
+                        className="font-mono tabular-nums font-semibold whitespace-nowrap"
+                        style={{ color: entry.color }}
+                      >
+                        {entry.val.toLocaleString('en-IN', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </span>
+                    ))}
+                  <span className="inline-flex items-center justify-end gap-1 w-[44px] shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleIndicatorVisible(ind.id)}
+                      title={ind.visible ? 'Hide indicator' : 'Show indicator'}
+                      aria-label={ind.visible ? 'Hide indicator' : 'Show indicator'}
+                      className={`${
+                        ind.visible ? 'opacity-65 group-hover:opacity-100' : 'opacity-100'
+                      } text-ink-muted hover:text-ink cursor-pointer transition-opacity`}
+                    >
+                      {ind.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingIndicatorId((cur) => (cur === ind.id ? null : ind.id))
+                      }
+                      title="Indicator settings"
+                      aria-label="Indicator settings"
+                      className={`opacity-65 group-hover:opacity-100 cursor-pointer transition-opacity ${
+                        isEditing ? 'opacity-100 text-primary' : 'text-ink-muted hover:text-primary'
+                      }`}
+                    >
+                      <Settings className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveIndicator(ind.id)}
+                      title="Remove indicator"
+                      aria-label="Remove indicator"
+                      className="opacity-55 group-hover:opacity-100 text-ink-muted hover:text-danger-ink cursor-pointer transition-opacity"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Placed Chart Drawings & Trades Quick Toggle Rows */}
+          {manualDrawings.map((d) => {
+            const isPos = d.kind === 'longPosition' || d.kind === 'shortPosition';
+            const isSel = d.id === selectedDrawingId;
+            const rrQuick =
+              isPos && d.points.length >= 3
+                ? (
+                    Math.abs(d.points[1].price - d.points[0].price) /
+                    Math.max(0.01, Math.abs(d.points[0].price - d.points[2].price))
+                  ).toFixed(2)
+                : null;
+            return (
+              <div
+                key={d.id}
+                className={`group flex items-center justify-between gap-2.5 w-full rounded-md border backdrop-blur-xs px-2 py-0.5 shadow-2xs transition-colors ${
+                  isSel
+                    ? 'border-primary bg-primary-soft/90 text-ink'
+                    : d.visible
+                      ? 'border-line/65 bg-surface/90 hover:bg-surface text-ink'
+                      : 'border-line/45 bg-surface/70 text-ink-muted/65 hover:bg-surface/90'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="h-2 w-2 rounded-xs shrink-0"
+                    style={{
+                      backgroundColor:
+                        d.kind === 'longPosition'
+                          ? '#089981'
+                          : d.kind === 'shortPosition'
+                            ? '#F23645'
+                            : d.color || '#2962FF',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDrawingId(d.id)}
+                    className="font-medium whitespace-nowrap truncate cursor-pointer hover:text-primary text-left"
+                    title="Select drawing to edit"
+                  >
+                    {d.label}
+                  </button>
+                </div>
+                <div className="flex items-center justify-end gap-1.5 shrink-0">
+                  {d.visible && rrQuick && (
+                    <span
+                      className="font-mono tabular-nums font-semibold whitespace-nowrap"
+                      style={{ color: d.kind === 'longPosition' ? '#089981' : '#F23645' }}
+                    >
+                      R:R {rrQuick}
+                    </span>
+                  )}
+                  <span className="inline-flex items-center justify-end gap-1 w-[44px] shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateManualDrawings((prev) =>
+                          prev.map((x) =>
+                            x.id === d.id ? { ...x, visible: !x.visible } : x
+                          )
+                        )
+                      }
+                      title={d.visible ? `Hide ${d.label}` : `Show ${d.label}`}
+                      aria-label={d.visible ? `Hide ${d.label}` : `Show ${d.label}`}
+                      className={`${
+                        d.visible ? 'opacity-65 group-hover:opacity-100' : 'opacity-100'
+                      } text-ink-muted hover:text-ink cursor-pointer transition-opacity`}
+                    >
+                      {d.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateManualDrawings((prev) =>
+                          prev.map((x) =>
+                            x.id === d.id ? { ...x, hideText: !x.hideText } : x
+                          )
+                        )
+                      }
+                      title={d.hideText ? `Show text on ${d.label}` : `Hide text on ${d.label}`}
+                      aria-label={
+                        d.hideText ? `Show text on ${d.label}` : `Hide text on ${d.label}`
+                      }
+                      className={`relative cursor-pointer transition-opacity ${
+                        d.hideText
+                          ? 'opacity-100 text-primary'
+                          : 'opacity-65 group-hover:opacity-100 text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <Type className="h-3 w-3" />
+                      {d.hideText && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1/2 w-3 h-[1.4px] bg-current rotate-45 -translate-y-1/2"
+                        />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateManualDrawings((prev) => prev.filter((x) => x.id !== d.id));
+                        if (selectedDrawingId === d.id) setSelectedDrawingId(null);
+                      }}
+                      title={`Delete ${d.label}`}
+                      aria-label={`Delete ${d.label}`}
+                      className="opacity-55 group-hover:opacity-100 text-ink-muted hover:text-danger-ink cursor-pointer transition-opacity"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div
       className={
@@ -6488,495 +6893,143 @@ export function LightweightChartPanel({
               </svg>
             )}
 
-            {/* TradingView-Style On-Chart Header Overlay (Top-Left: Symbol · OHLCV · Buy/Sell · Vol) */}
-            <div className="absolute top-2 left-2.5 z-20 pointer-events-none flex flex-col items-start gap-1 max-w-[58%]">
-              {/* Row 1: Symbol · Timeframe + Inline Colored OHLCV */}
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] leading-tight bg-surface/75 backdrop-blur-[2px] rounded px-1.5 py-0.5">
-                <span className="font-semibold text-ink">
-                  {titleLabel ?? snapshot.symbol} · {timeframe}
-                </span>
-                {replayActive && (
-                  <span className="font-mono text-[10.5px] font-semibold text-primary">
-                    Replay {displayCandles.length}/{snapshot.candles.length}
+            {/* TradingView-Style On-Chart Header Overlay + Aligned Left/Right Indicator Legend */}
+            <div className="absolute top-2 left-2.5 right-[82px] bottom-7 z-20 pointer-events-none flex items-start justify-between gap-3">
+              {/* Top-Left Column: Symbol · OHLCV · Buy/Sell · Vol (+ Indicators inline when Left) */}
+              <div className="flex flex-col items-start gap-1 max-w-[56%] max-h-full min-w-0">
+                {/* Row 1: Symbol · Timeframe + Inline Colored OHLCV */}
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] leading-tight bg-surface/75 backdrop-blur-[2px] rounded px-1.5 py-0.5">
+                  <span className="font-semibold text-ink">
+                    {titleLabel ?? snapshot.symbol} · {timeframe}
                   </span>
-                )}
-                <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-[11px]">
-                  <span className="text-ink-muted">
-                    O{' '}
-                    <span style={{ color: activeBarUp ? '#089981' : '#F23645' }}>
-                      {priceFormatter(activeBar.open)}
+                  {replayActive && (
+                    <span className="font-mono text-[10.5px] font-semibold text-primary">
+                      Replay {displayCandles.length}/{snapshot.candles.length}
                     </span>
-                  </span>
-                  <span className="text-ink-muted">
-                    H{' '}
-                    <span style={{ color: activeBarUp ? '#089981' : '#F23645' }}>
-                      {priceFormatter(activeBar.high)}
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-[11px]">
+                    <span className="text-ink-muted">
+                      O{' '}
+                      <span style={{ color: activeBarUp ? '#089981' : '#F23645' }}>
+                        {priceFormatter(activeBar.open)}
+                      </span>
                     </span>
-                  </span>
-                  <span className="text-ink-muted">
-                    L{' '}
-                    <span style={{ color: activeBarUp ? '#089981' : '#F23645' }}>
-                      {priceFormatter(activeBar.low)}
+                    <span className="text-ink-muted">
+                      H{' '}
+                      <span style={{ color: activeBarUp ? '#089981' : '#F23645' }}>
+                        {priceFormatter(activeBar.high)}
+                      </span>
                     </span>
-                  </span>
-                  <span className="text-ink-muted">
-                    C{' '}
-                    <span style={{ color: activeBarUp ? '#089981' : '#F23645' }}>
-                      {priceFormatter(activeBar.close)}
+                    <span className="text-ink-muted">
+                      L{' '}
+                      <span style={{ color: activeBarUp ? '#089981' : '#F23645' }}>
+                        {priceFormatter(activeBar.low)}
+                      </span>
                     </span>
-                  </span>
-                  <span
-                    className="font-medium"
-                    style={{ color: activeBarChange >= 0 ? '#089981' : '#F23645' }}
-                  >
-                    {activeBarChange >= 0 ? '+' : ''}
-                    {activeBarChange.toFixed(2)} ({activeBarChange >= 0 ? '+' : ''}
-                    {activeBarChangePct.toFixed(2)}%)
-                  </span>
+                    <span className="text-ink-muted">
+                      C{' '}
+                      <span style={{ color: activeBarUp ? '#089981' : '#F23645' }}>
+                        {priceFormatter(activeBar.close)}
+                      </span>
+                    </span>
+                    <span
+                      className="font-medium"
+                      style={{ color: activeBarChange >= 0 ? '#089981' : '#F23645' }}
+                    >
+                      {activeBarChange >= 0 ? '+' : ''}
+                      {activeBarChange.toFixed(2)} ({activeBarChange >= 0 ? '+' : ''}
+                      {activeBarChangePct.toFixed(2)}%)
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              {/* Row 2: TradingView SELL / BUY Live Price Buttons (wired to Trade Planner) */}
-              {onQuickTrade && showBuySellBar && (
-                <div className="pointer-events-auto inline-flex items-center gap-1.5 mt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => onQuickTrade('SELL', activeBar.close)}
-                    title="Plan a Short / Sell trade at current price"
-                    className="h-9 min-w-[74px] px-2 rounded border border-[#F23645]/75 bg-surface/90 hover:bg-[#F23645]/10 flex flex-col items-center justify-center leading-none cursor-pointer transition-colors"
-                  >
-                    <span className="font-mono tabular-nums text-[11px] font-bold text-[#F23645]">
-                      {activeBar.close.toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </span>
-                    <span className="text-[9px] font-semibold tracking-wide text-[#F23645]/85 mt-0.5">
-                      SELL
-                    </span>
-                  </button>
-
-                  <span className="font-mono tabular-nums text-[10px] text-ink-muted px-0.5">
-                    0.00
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => onQuickTrade('BUY', activeBar.close)}
-                    title="Plan a Long / Buy trade at current price"
-                    className="h-9 min-w-[74px] px-2 rounded border border-[#2962FF]/75 bg-surface/90 hover:bg-[#2962FF]/10 flex flex-col items-center justify-center leading-none cursor-pointer transition-colors"
-                  >
-                    <span className="font-mono tabular-nums text-[11px] font-bold text-[#2962FF]">
-                      {activeBar.close.toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </span>
-                    <span className="text-[9px] font-semibold tracking-wide text-[#2962FF]/85 mt-0.5">
-                      BUY
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowBuySellBar(false)}
-                    title="Hide SELL / BUY quick buttons"
-                    aria-label="Hide SELL and BUY quick buttons"
-                    className="h-5 w-5 rounded flex items-center justify-center text-ink-muted/60 hover:text-ink hover:bg-surface/80 cursor-pointer"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              )}
-
-              {/* Row 3: Volume Live Readout */}
-              {activeBar.volume > 0 && (
-                <div className="flex items-center gap-2 text-[11px] leading-tight px-1">
-                  <span className="text-ink-muted">Vol</span>
-                  <span
-                    className="font-mono tabular-nums font-medium"
-                    style={{ color: activeBarUp ? '#089981' : '#F23645' }}
-                  >
-                    {formatCompactNumber(activeBar.volume)}
-                  </span>
-                  {onQuickTrade && !showBuySellBar && (
+                {/* Row 2: TradingView SELL / BUY Live Price Buttons (wired to Trade Planner) */}
+                {onQuickTrade && showBuySellBar && (
+                  <div className="pointer-events-auto inline-flex items-center gap-1.5 mt-0.5">
                     <button
                       type="button"
-                      onClick={() => setShowBuySellBar(true)}
-                      className="pointer-events-auto text-[10px] text-ink-muted hover:text-primary cursor-pointer ml-1"
+                      onClick={() => onQuickTrade('SELL', activeBar.close)}
+                      title="Plan a Short / Sell trade at current price"
+                      className="h-9 min-w-[74px] px-2 rounded border border-[#F23645]/75 bg-surface/90 hover:bg-[#F23645]/10 flex flex-col items-center justify-center leading-none cursor-pointer transition-colors"
                     >
-                      Show Buy/Sell
+                      <span className="font-mono tabular-nums text-[11px] font-bold text-[#F23645]">
+                        {activeBar.close.toLocaleString('en-IN', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </span>
+                      <span className="text-[9px] font-semibold tracking-wide text-[#F23645]/85 mt-0.5">
+                        SELL
+                      </span>
                     </button>
-                  )}
-                </div>
-              )}
 
-              {/* Close Top-Left Header Container when indicators sit on the Right side of chart */}
-            </div>
-
-            {/* On-Chart Indicator Legend (Right side of chart by default, or Top-Left if toggled) */}
-            <div
-              className={
-                indicatorPanelPosition === 'right'
-                  ? 'absolute top-2 right-[76px] z-20 pointer-events-none flex flex-col items-end gap-1 max-w-[44%]'
-                  : 'absolute bottom-9 left-2.5 z-20 pointer-events-none flex flex-col items-start gap-1 max-w-[48%]'
-              }
-            >
-              {/* Controls bar: Collapse/Expand + Switch Left/Right on chart */}
-              <div
-                className={`pointer-events-auto inline-flex items-center gap-1 ${
-                  indicatorPanelPosition === 'right' ? 'flex-row-reverse' : 'flex-row'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setLegendExpanded((v) => !v)}
-                  title={legendExpanded ? 'Collapse indicators' : 'Expand indicators'}
-                  aria-label={legendExpanded ? 'Collapse indicators' : 'Expand indicators'}
-                  className="h-5 px-1.5 rounded border border-line/80 bg-surface/90 hover:bg-surface text-[10px] font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1 cursor-pointer shadow-2xs backdrop-blur-xs"
-                >
-                  <span>Indicators ({activeIndicators.length})</span>
-                  {legendExpanded ? (
-                    <ChevronUp className="h-3 w-3" />
-                  ) : (
-                    <ChevronDown className="h-3 w-3" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleShiftIndicatorPosition(
-                      indicatorPanelPosition === 'right' ? 'left' : 'right'
-                    )
-                  }
-                  title={
-                    indicatorPanelPosition === 'right'
-                      ? 'Move indicators to left side of chart'
-                      : 'Move indicators to right side of chart'
-                  }
-                  className="h-5 px-1.5 rounded border border-line/80 bg-surface/90 hover:bg-surface hover:border-primary text-[10px] font-medium text-ink-muted hover:text-primary inline-flex items-center gap-1 cursor-pointer shadow-2xs backdrop-blur-xs whitespace-nowrap"
-                >
-                  {indicatorPanelPosition === 'right' ? (
-                    <>
-                      <PanelLeft className="h-2.5 w-2.5" />
-                      <span>Left</span>
-                    </>
-                  ) : (
-                    <>
-                      <PanelRight className="h-2.5 w-2.5" />
-                      <span>Right</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {legendExpanded && (
-                <div
-                  className={`pointer-events-auto flex flex-col gap-1 text-[11px] leading-snug max-w-full ${
-                    indicatorPanelPosition === 'right' ? 'items-end' : 'items-start'
-                  }`}
-                >
-                  {/* Auto Price Forecast Legend Row */}
-                  {showAutoForecast && autoForecastProjection && (
-                    <div className="group inline-flex items-center gap-1.5 rounded-md border border-line/65 bg-surface/90 backdrop-blur-xs px-2 py-0.5 shadow-2xs hover:bg-surface transition-colors text-ink">
-                      <span className="font-medium whitespace-nowrap">
-                        Forecast ({forecastHorizon}b{' '}
-                        {forecastModel === 'momentum' ? 'EMA' : 'Lin'})
-                      </span>
-                      <span className="inline-flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setShowForecastMenu((v) => !v)}
-                          title="Configure Auto Forecast"
-                          aria-label="Configure Auto Forecast"
-                          className="text-ink-muted hover:text-ink cursor-pointer"
-                        >
-                          <Settings className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowAutoForecast(false)}
-                          title="Hide Auto Forecast"
-                          aria-label="Hide Auto Forecast"
-                          className="text-ink-muted hover:text-danger-ink cursor-pointer"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </span>
-                      <span
-                        className="font-mono tabular-nums font-medium whitespace-nowrap"
-                        style={{
-                          color:
-                            autoForecastProjection.changePct >= 0 ? '#089981' : '#F23645',
-                        }}
-                      >
-                        {priceFormatter(autoForecastProjection.endMid)} (
-                        {autoForecastProjection.changePct >= 0 ? '+' : ''}
-                        {autoForecastProjection.changePct.toFixed(2)}%)
-                        {autoForecastTargetDate ? ` · ${autoForecastTargetDate}` : ''}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Candlestick Patterns Legend Row */}
-                  <div
-                    className={`group inline-flex items-center gap-1.5 rounded-md border border-line/65 bg-surface/90 backdrop-blur-xs px-2 py-0.5 shadow-2xs hover:bg-surface transition-colors ${
-                      anyPatternsEnabled ? 'text-ink' : 'text-ink-muted/70'
-                    }`}
-                  >
-                    <span className="font-medium whitespace-nowrap">Types of Candlesticks</span>
-                    <span className="inline-flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextOn = !anyPatternsEnabled;
-                          setOverlays((prev) => ({
-                            ...prev,
-                            candlestickPatterns: nextOn,
-                            chartPatterns: nextOn,
-                          }));
-                        }}
-                        title={anyPatternsEnabled ? 'Hide candlestick & chart patterns' : 'Show candlestick & chart patterns'}
-                        aria-label="Toggle candlestick patterns visibility"
-                        className="text-ink-muted hover:text-ink cursor-pointer"
-                      >
-                        {anyPatternsEnabled ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowCandleSettings((s) => !s)}
-                        title="Select specific candlestick & chart patterns"
-                        aria-label="Select candlestick patterns"
-                        className="opacity-65 group-hover:opacity-100 text-ink-muted hover:text-primary cursor-pointer transition-opacity"
-                      >
-                        <Settings className="h-3 w-3" />
-                      </button>
+                    <span className="font-mono tabular-nums text-[10px] text-ink-muted px-0.5">
+                      0.00
                     </span>
-                    {anyPatternsEnabled && (
-                      <span className="font-mono tabular-nums text-[10.5px] text-ink-muted whitespace-nowrap">
-                        ({totalPlottedPatterns})
+
+                    <button
+                      type="button"
+                      onClick={() => onQuickTrade('BUY', activeBar.close)}
+                      title="Plan a Long / Buy trade at current price"
+                      className="h-9 min-w-[74px] px-2 rounded border border-[#2962FF]/75 bg-surface/90 hover:bg-[#2962FF]/10 flex flex-col items-center justify-center leading-none cursor-pointer transition-colors"
+                    >
+                      <span className="font-mono tabular-nums text-[11px] font-bold text-[#2962FF]">
+                        {activeBar.close.toLocaleString('en-IN', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
                       </span>
+                      <span className="text-[9px] font-semibold tracking-wide text-[#2962FF]/85 mt-0.5">
+                        BUY
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowBuySellBar(false)}
+                      title="Hide SELL / BUY quick buttons"
+                      aria-label="Hide SELL and BUY quick buttons"
+                      className="h-5 w-5 rounded flex items-center justify-center text-ink-muted/60 hover:text-ink hover:bg-surface/80 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Row 3: Volume Live Readout */}
+                {activeBar.volume > 0 && (
+                  <div className="flex items-center gap-2 text-[11px] leading-tight px-1">
+                    <span className="text-ink-muted">Vol</span>
+                    <span
+                      className="font-mono tabular-nums font-medium"
+                      style={{ color: activeBarUp ? '#089981' : '#F23645' }}
+                    >
+                      {formatCompactNumber(activeBar.volume)}
+                    </span>
+                    {onQuickTrade && !showBuySellBar && (
+                      <button
+                        type="button"
+                        onClick={() => setShowBuySellBar(true)}
+                        className="pointer-events-auto text-[10px] text-ink-muted hover:text-primary cursor-pointer ml-1"
+                      >
+                        Show Buy/Sell
+                      </button>
                     )}
                   </div>
+                )}
 
-                  {/* MA Crossover Strategy Legend Row */}
-                  {overlays.maCrossover && (
-                    <div className="group inline-flex items-center gap-1.5 rounded-md border border-line/65 bg-surface/90 backdrop-blur-xs px-2 py-0.5 shadow-2xs hover:bg-surface transition-colors">
-                      <span className="font-medium text-ink whitespace-nowrap">
-                        MA Cross {maCrossoverConfig.fastLength}/{maCrossoverConfig.slowLength}{' '}
-                        {maCrossoverConfig.maType}
-                      </span>
-                      <span className="inline-flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => toggle('maCrossover')}
-                          title="Hide MA Crossover Strategy"
-                          aria-label="Hide MA Crossover Strategy"
-                          className="opacity-65 group-hover:opacity-100 text-ink-muted hover:text-ink cursor-pointer transition-opacity"
-                        >
-                          <Eye className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowMACrossoverPanel((v) => !v)}
-                          title="Configure MA Crossover Strategy"
-                          aria-label="Configure MA Crossover Strategy"
-                          className="opacity-65 group-hover:opacity-100 text-ink-muted hover:text-primary cursor-pointer transition-opacity"
-                        >
-                          <Settings className="h-3 w-3" />
-                        </button>
-                      </span>
-                      {maCrossoverResult.fastMA[activeBarIndex] !== null && (
-                        <span className="font-mono tabular-nums font-semibold text-[#2563EB] whitespace-nowrap">
-                          {maCrossoverResult.fastMA[activeBarIndex]!.toFixed(2)}
-                        </span>
-                      )}
-                      {maCrossoverResult.slowMA[activeBarIndex] !== null && (
-                        <span className="font-mono tabular-nums font-semibold text-[#DC2626] whitespace-nowrap">
-                          {maCrossoverResult.slowMA[activeBarIndex]!.toFixed(2)}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                {/* Left-Side On-Chart Indicator Stack (directly under Vol, same alignment as Right) */}
+                {indicatorPanelPosition === 'left' && (
+                  <div className="mt-0.5 max-w-full min-h-0 flex flex-col">
+                    {renderOnChartIndicatorLegend()}
+                  </div>
+                )}
+              </div>
 
-                  {/* Active & Hidden Overlay Indicators Stack */}
-                  {overlayIndicators.map((ind) => {
-                    const comp = computedIndicators.get(ind.id);
-                    const isEditing = editingIndicatorId === ind.id;
-                    const valueEntries = comp
-                      ? comp.lines
-                          .map((l) => ({
-                            key: l.key,
-                            val: activeBarIndex >= 0 ? l.values[activeBarIndex] ?? null : null,
-                            color: l.color,
-                          }))
-                          .filter((x): x is { key: string; val: number; color: string } => x.val !== null)
-                      : [];
-                    return (
-                      <div
-                        key={ind.id}
-                        className={`group inline-flex items-center gap-1.5 rounded-md border backdrop-blur-xs px-2 py-0.5 shadow-2xs transition-colors ${
-                          isEditing
-                            ? 'border-primary bg-primary-soft/90 text-ink'
-                            : ind.visible
-                              ? 'border-line/65 bg-surface/90 hover:bg-surface text-ink'
-                              : 'border-line/45 bg-surface/70 text-ink-muted/65 hover:bg-surface/90'
-                        }`}
-                      >
-                        <span
-                          className="h-2 w-2 rounded-xs shrink-0"
-                          style={{ backgroundColor: ind.color }}
-                        />
-                        <span className="font-medium whitespace-nowrap">
-                          {formatIndicatorTitle(ind)}
-                        </span>
-                        <span className="inline-flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleIndicatorVisible(ind.id)}
-                            title={ind.visible ? 'Hide indicator' : 'Show indicator'}
-                            aria-label={ind.visible ? 'Hide indicator' : 'Show indicator'}
-                            className={`${
-                              ind.visible ? 'opacity-65 group-hover:opacity-100' : 'opacity-100'
-                            } text-ink-muted hover:text-ink cursor-pointer transition-opacity`}
-                          >
-                            {ind.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingIndicatorId((cur) => (cur === ind.id ? null : ind.id))}
-                            title="Indicator settings"
-                            aria-label="Indicator settings"
-                            className={`opacity-65 group-hover:opacity-100 cursor-pointer transition-opacity ${
-                              isEditing ? 'opacity-100 text-primary' : 'text-ink-muted hover:text-primary'
-                            }`}
-                          >
-                            <Settings className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveIndicator(ind.id)}
-                            title="Remove indicator"
-                            aria-label="Remove indicator"
-                            className="opacity-55 group-hover:opacity-100 text-ink-muted hover:text-danger-ink cursor-pointer transition-opacity"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </span>
-                        {ind.visible &&
-                          valueEntries.slice(0, 3).map((entry) => (
-                            <span
-                              key={entry.key}
-                              className="font-mono tabular-nums font-semibold whitespace-nowrap"
-                              style={{ color: entry.color }}
-                            >
-                              {entry.val.toLocaleString('en-IN', {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
-                            </span>
-                          ))}
-                      </div>
-                    );
-                  })}
-
-                  {/* Placed Chart Drawings & Trades Quick Toggle Rows */}
-                  {manualDrawings.map((d) => {
-                    const isPos = d.kind === 'longPosition' || d.kind === 'shortPosition';
-                    const isSel = d.id === selectedDrawingId;
-                    const rrQuick =
-                      isPos && d.points.length >= 3
-                        ? (
-                            Math.abs(d.points[1].price - d.points[0].price) /
-                            Math.max(0.01, Math.abs(d.points[0].price - d.points[2].price))
-                          ).toFixed(2)
-                        : null;
-                    return (
-                      <div
-                        key={d.id}
-                        className={`group inline-flex items-center gap-1.5 rounded-md border backdrop-blur-xs px-2 py-0.5 shadow-2xs transition-colors ${
-                          isSel
-                            ? 'border-primary bg-primary-soft/90 text-ink'
-                            : d.visible
-                              ? 'border-line/65 bg-surface/90 hover:bg-surface text-ink'
-                              : 'border-line/45 bg-surface/70 text-ink-muted/65 hover:bg-surface/90'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setSelectedDrawingId(d.id)}
-                          className="font-medium whitespace-nowrap cursor-pointer hover:text-primary"
-                          title="Select drawing to edit"
-                        >
-                          {d.label}
-                        </button>
-                        <span className="inline-flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateManualDrawings((prev) =>
-                                prev.map((x) =>
-                                  x.id === d.id ? { ...x, visible: !x.visible } : x
-                                )
-                              )
-                            }
-                            title={d.visible ? `Hide ${d.label}` : `Show ${d.label}`}
-                            aria-label={d.visible ? `Hide ${d.label}` : `Show ${d.label}`}
-                            className={`${
-                              d.visible ? 'opacity-65 group-hover:opacity-100' : 'opacity-100'
-                            } text-ink-muted hover:text-ink cursor-pointer transition-opacity`}
-                          >
-                            {d.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateManualDrawings((prev) =>
-                                prev.map((x) =>
-                                  x.id === d.id ? { ...x, hideText: !x.hideText } : x
-                                )
-                              )
-                            }
-                            title={d.hideText ? `Show text on ${d.label}` : `Hide text on ${d.label}`}
-                            aria-label={d.hideText ? `Show text on ${d.label}` : `Hide text on ${d.label}`}
-                            className={`relative cursor-pointer transition-opacity ${
-                              d.hideText
-                                ? 'opacity-100 text-primary'
-                                : 'opacity-65 group-hover:opacity-100 text-ink-muted hover:text-ink'
-                            }`}
-                          >
-                            <Type className="h-3 w-3" />
-                            {d.hideText && (
-                              <span
-                                aria-hidden="true"
-                                className="absolute left-0 top-1/2 w-3 h-[1.4px] bg-current rotate-45 -translate-y-1/2"
-                              />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateManualDrawings((prev) => prev.filter((x) => x.id !== d.id));
-                              if (selectedDrawingId === d.id) setSelectedDrawingId(null);
-                            }}
-                            title={`Delete ${d.label}`}
-                            aria-label={`Delete ${d.label}`}
-                            className="opacity-55 group-hover:opacity-100 text-ink-muted hover:text-danger-ink cursor-pointer transition-opacity"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </span>
-                        {d.visible && rrQuick && (
-                          <span
-                            className="font-mono tabular-nums font-semibold whitespace-nowrap"
-                            style={{ color: d.kind === 'longPosition' ? '#089981' : '#F23645' }}
-                          >
-                            R:R {rrQuick}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
+              {/* Right-Side On-Chart Indicator Stack (aligned to Top-Left baseline & Right Price Axis) */}
+              {indicatorPanelPosition === 'right' && (
+                <div className="flex flex-col items-end max-w-[44%] max-h-full min-w-0">
+                  {renderOnChartIndicatorLegend()}
                 </div>
               )}
             </div>
@@ -7084,8 +7137,22 @@ export function LightweightChartPanel({
             const isEditing = editingIndicatorId === ind.id;
             return (
               <div key={ind.id} className="border-t border-line shrink-0">
-                <div className="px-3 py-1 text-[11px] font-mono tabular-nums text-ink-muted bg-surface-secondary/35 flex items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <div
+                  className={`py-1 text-[11px] font-mono tabular-nums text-ink-muted bg-surface-secondary/35 flex items-center gap-3 ${
+                    indicatorPanelPosition === 'right'
+                      ? 'pl-3 pr-[82px] justify-end'
+                      : 'pl-2.5 pr-3 justify-between'
+                  }`}
+                >
+                  <div
+                    className={`flex flex-wrap items-center gap-2 min-w-0 ${
+                      indicatorPanelPosition === 'right' ? 'justify-end' : 'justify-start'
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-xs shrink-0"
+                      style={{ backgroundColor: ind.color }}
+                    />
                     <span className="font-sans font-semibold text-ink">
                       {formatIndicatorTitle(ind)}
                     </span>
@@ -7093,7 +7160,12 @@ export function LightweightChartPanel({
                       const val = subIdx >= 0 ? line.values[subIdx] : null;
                       return (
                         <span key={line.key} style={{ color: line.color }} className="font-medium">
-                          {line.label}: {val !== null ? (ind.type === 'obv' ? formatCompactNumber(val) : val.toFixed(2)) : '—'}
+                          {line.label}:{' '}
+                          {val !== null
+                            ? ind.type === 'obv'
+                              ? formatCompactNumber(val)
+                              : val.toFixed(2)
+                            : '—'}
                         </span>
                       );
                     })}
@@ -7103,7 +7175,16 @@ export function LightweightChartPanel({
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="inline-flex items-center justify-end gap-1.5 w-[48px] shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleIndicatorVisible(ind.id)}
+                      title="Hide sub-pane"
+                      aria-label="Hide sub-pane"
+                      className="text-ink-muted hover:text-ink cursor-pointer"
+                    >
+                      <EyeOff className="h-3 w-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => setEditingIndicatorId((cur) => (cur === ind.id ? null : ind.id))}
@@ -7114,15 +7195,6 @@ export function LightweightChartPanel({
                       }`}
                     >
                       <Settings className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleIndicatorVisible(ind.id)}
-                      title="Hide sub-pane"
-                      aria-label="Hide sub-pane"
-                      className="text-ink-muted hover:text-ink cursor-pointer"
-                    >
-                      <EyeOff className="h-3 w-3" />
                     </button>
                     <button
                       type="button"

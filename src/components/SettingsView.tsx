@@ -4,10 +4,12 @@ import {
   Bell,
   CandlestickChart,
   Check,
+  Code2,
   Database,
   Download,
   KeyRound,
   Keyboard,
+  LayoutGrid,
   Monitor,
   Moon,
   Palette,
@@ -23,6 +25,13 @@ import {
   Upload,
 } from 'lucide-react';
 import { DARK_PALETTES } from '../data/darkPalettes';
+import { ScreenerUniverseKey, UNIVERSE_LABELS } from '../data/indianUniverses';
+import {
+  ChartinkPromptItem,
+  loadAllChartinkPrompts,
+  resetAllChartinkPrompts,
+} from '../engine/chartinkFormula';
+import { loadPageState, savePageState } from '../engine/pageState';
 import { DEFAULT_RISK_SETTINGS, formatINR, formatIST } from '../engine/risk';
 import { computeStockScore, DEFAULT_SCORE_WEIGHTS } from '../engine/strategies';
 import {
@@ -37,19 +46,25 @@ import {
 import { TradeForgeStore } from '../store/useTradeForgeStore';
 import {
   AlertChannelConfig,
+  ChartinkSortKey,
   ExchangeId,
   MovingAverageType,
+  NavViewId,
   RefreshIntervalSec,
   RiskDefaults,
   ScoreWeights,
+  ScreenerSortKey,
   ThemePreference,
   Timeframe,
+  UniverseId,
 } from '../types/tradeforge';
 import { OwnerLicenseStudio } from './OwnerLicenseStudio';
 
 type SettingsSectionId =
   | 'appearance'
   | 'charts'
+  | 'chartink'
+  | 'module-defaults'
   | 'market-feed'
   | 'scoring'
   | 'risk'
@@ -77,8 +92,22 @@ const SECTIONS: SectionMeta[] = [
     id: 'charts',
     label: 'Chart Studio Defaults',
     subtitle: 'Default timeframe, overlays, MA crossover & templates',
-    keywords: 'chart candlestick line timeframe overlay magnet drawing rail auto sr fibonacci template ma crossover',
+    keywords: 'chart candlestick line timeframe overlay magnet drawing rail auto sr fibonacci template ma crossover indicator position right left',
     Icon: CandlestickChart,
+  },
+  {
+    id: 'chartink',
+    label: 'Chartink Screener Defaults',
+    subtitle: 'Universe, timeframe, crossover lookback, auto-rescan & hover preview',
+    keywords: 'chartink chartlink formula screener universe nifty timeframe crossover lookback rescan confluence hover preview prompt watchlist sort',
+    Icon: Code2,
+  },
+  {
+    id: 'module-defaults',
+    label: 'Modules & Workflow Defaults',
+    subtitle: 'Startup view, Screener, Scanner, Backtest, Planner & Seasonality',
+    keywords: 'startup view default symbol stock screener strategy scanner backtest brokerage walk forward trade planner seasonality heatmap year',
+    Icon: LayoutGrid,
   },
   {
     id: 'market-feed',
@@ -274,6 +303,9 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
     updateScoreWeights,
     riskDefaults,
     updateRiskDefaults,
+    workspaceDefaults,
+    updateWorkspaceDefaults,
+    resetWorkspaceDefaultsSection,
     alertChannels,
     updateAlertChannels,
     strategies,
@@ -296,8 +328,17 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
     notify,
   } = store;
 
-  const [activeSection, setActiveSection] = useState<SettingsSectionId>('appearance');
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>(
+    () =>
+      loadPageState<{ activeSection: SettingsSectionId }>('settings', {
+        activeSection: 'appearance',
+      }).activeSection
+  );
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    savePageState('settings', { activeSection });
+  }, [activeSection]);
 
   // Scoring weights draft
   const [weightsDraft, setWeightsDraft] = useState<ScoreWeights>(scoreWeights);
@@ -321,6 +362,11 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
   const [chartConfig, setChartConfig] = useState<UserChartConfig>(() => loadUserChartConfig(false));
   const [chartTemplates, setChartTemplates] = useState<SavedChartTemplate[]>(() =>
     loadSavedChartTemplates()
+  );
+
+  // Chartink Prompts snapshot for default startup formula selection
+  const [chartinkPrompts, setChartinkPrompts] = useState<ChartinkPromptItem[]>(() =>
+    loadAllChartinkPrompts()
   );
 
   // Backup / Reset states
@@ -1136,6 +1182,923 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
                     ))}
                   </div>
                 )}
+              </section>
+            </div>
+          )}
+
+          {/* ==================== 2B. CHARTINK SCREENER DEFAULTS ==================== */}
+          {activeSection === 'chartink' && (
+            <div className="space-y-6">
+              <section className="rounded-xl border border-line bg-surface p-5 space-y-5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink">
+                      Chartink Formula Screener Defaults
+                    </h3>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      Pre-configure universe, scan timeframe, crossover lookback, live rescan, and hover chart preview whenever you open Chartink Screener.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => resetWorkspaceDefaultsSection('chartink')}
+                    className="h-8 px-3 rounded-lg border border-line bg-surface-secondary hover:border-primary text-ink font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Reset Chartink Defaults
+                  </button>
+                </div>
+
+                {/* Row 1: Universe, Timeframe, Default Prompt */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Stock Universe
+                    </label>
+                    <select
+                      value={workspaceDefaults.chartink.defaultUniverse}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults(
+                          { chartink: { defaultUniverse: e.target.value as ScreenerUniverseKey } },
+                          'Updated default Chartink stock universe.'
+                        )
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink focus:outline-none focus:border-primary"
+                    >
+                      {UNIVERSE_LABELS.map((u) => (
+                        <option key={u.key} value={u.key}>
+                          {u.label} ({u.badge})
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-ink-muted mt-1">
+                      Index or symbol list scanned automatically on launch.
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="font-medium text-ink mb-1.5">Default Scan Timeframe</div>
+                    <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                      {(['5m', '15m', '1H', '1D', '1W'] as Timeframe[]).map((tf) => (
+                        <button
+                          key={tf}
+                          type="button"
+                          onClick={() =>
+                            updateWorkspaceDefaults({ chartink: { defaultTimeframe: tf } })
+                          }
+                          className={`px-2.5 py-1.5 rounded-md font-mono font-medium cursor-pointer ${
+                            workspaceDefaults.chartink.defaultTimeframe === tf
+                              ? 'bg-surface text-primary font-semibold'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {tf}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-ink-muted mt-1">
+                      Initial candle interval before switching formulas.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Startup Formula
+                    </label>
+                    <select
+                      value={workspaceDefaults.chartink.defaultPromptId}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults(
+                          { chartink: { defaultPromptId: e.target.value } },
+                          'Updated default Chartink startup formula.'
+                        )
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink focus:outline-none focus:border-primary"
+                    >
+                      <option value="">First Prompt in Library (Default)</option>
+                      {chartinkPrompts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.defaultTimeframe})
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-ink-muted mt-1">
+                      Formula pre-selected when opening Chartink Screener.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Row 2: Crossover Lookback, Auto-Rescan, Default Sort */}
+                <div className="pt-4 border-t border-line grid grid-cols-1 sm:grid-cols-3 gap-5">
+                  <div>
+                    <div className="font-medium text-ink mb-1.5">Crossover Lookback Window</div>
+                    <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                      {(
+                        [
+                          [1, '1 Bar (Strict)'],
+                          [3, '3 Bars'],
+                          [5, '5 Bars'],
+                        ] as const
+                      ).map(([bars, label]) => (
+                        <button
+                          key={bars}
+                          type="button"
+                          onClick={() =>
+                            updateWorkspaceDefaults({ chartink: { crossoverLookback: bars } })
+                          }
+                          className={`px-2.5 py-1.5 rounded-md font-medium whitespace-nowrap cursor-pointer ${
+                            workspaceDefaults.chartink.crossoverLookback === bars
+                              ? 'bg-surface text-primary font-semibold'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-ink-muted mt-1">
+                      Matches &ldquo;crosses above / below&rdquo; within the last N candles.
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="font-medium text-ink mb-1.5">Live Auto-Rescan Timer</div>
+                    <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                      {(
+                        [
+                          [0, 'Off'],
+                          [30, '30s'],
+                          [60, '60s'],
+                        ] as const
+                      ).map(([sec, label]) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() =>
+                            updateWorkspaceDefaults({ chartink: { autoRescanSec: sec } })
+                          }
+                          className={`px-3 py-1.5 rounded-md font-mono font-medium cursor-pointer ${
+                            workspaceDefaults.chartink.autoRescanSec === sec
+                              ? 'bg-surface text-primary font-semibold'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-ink-muted mt-1">
+                      Automatically refreshes live candles for intraday scanning.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Results Sort
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={workspaceDefaults.chartink.defaultSortBy}
+                        onChange={(e) =>
+                          updateWorkspaceDefaults({
+                            chartink: { defaultSortBy: e.target.value as ChartinkSortKey },
+                          })
+                        }
+                        className="flex-1 h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink focus:outline-none focus:border-primary"
+                      >
+                        <option value="changePct">% Change</option>
+                        <option value="rsi14">RSI (14)</option>
+                        <option value="distVwapPct">VWAP Distance</option>
+                        <option value="volRatio">Volume Ratio</option>
+                        <option value="symbol">Symbol (A–Z)</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateWorkspaceDefaults({
+                            chartink: {
+                              defaultSortAsc: !workspaceDefaults.chartink.defaultSortAsc,
+                            },
+                          })
+                        }
+                        className="h-9 px-2.5 rounded-lg border border-line bg-surface-secondary hover:border-primary font-mono text-ink cursor-pointer shrink-0"
+                        title="Toggle sort direction"
+                      >
+                        {workspaceDefaults.chartink.defaultSortAsc ? 'ASC ↑' : 'DESC ↓'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 3: Target Watchlist & Behavior Toggles */}
+                <div className="pt-4 border-t border-line grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Quick-Add &amp; Bulk-Add Target Watchlist
+                    </label>
+                    <select
+                      value={workspaceDefaults.chartink.targetWatchlistId}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          chartink: { targetWatchlistId: e.target.value },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink focus:outline-none focus:border-primary"
+                    >
+                      <option value="">
+                        First Available Watchlist ({watchlists[0]?.name ?? 'Default'})
+                      </option>
+                      {watchlists.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({w.items.length} stocks)
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-ink-muted mt-1">
+                      Destination watchlist for single-click &ldquo;+ Watchlist&rdquo; and bulk match additions.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className="font-semibold text-ink">Display &amp; Filter Defaults</div>
+                    <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
+                      <span className="text-ink">
+                        Show Hover Candlestick Chart Preview on stock rows
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={workspaceDefaults.chartink.hoverPreviewEnabled}
+                        onChange={(e) =>
+                          updateWorkspaceDefaults({
+                            chartink: { hoverPreviewEnabled: e.target.checked },
+                          })
+                        }
+                        className="h-4 w-4 accent-primary cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
+                      <span className="text-ink">
+                        Start with Confluence 2+ filter enabled by default
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={workspaceDefaults.chartink.confluenceOnly}
+                        onChange={(e) =>
+                          updateWorkspaceDefaults({
+                            chartink: { confluenceOnly: e.target.checked },
+                          })
+                        }
+                        className="h-4 w-4 accent-primary cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </section>
+
+              {/* Prompt Library Quick Management */}
+              <section className="rounded-xl border border-line bg-surface p-5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink">
+                      Chartink Prompt Library ({chartinkPrompts.length} prompts)
+                    </h3>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      Custom formulas and edits are stored locally and included in Workspace JSON backups.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const restored = resetAllChartinkPrompts();
+                      setChartinkPrompts(restored);
+                      updateWorkspaceDefaults({ chartink: { defaultPromptId: '' } });
+                      notify('Restored default 9 Chartink formula prompts.', 'info');
+                    }}
+                    className="h-8 px-3 rounded-lg border border-line bg-surface-secondary hover:border-primary text-ink font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Restore Default 9 Prompts
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {chartinkPrompts.map((p) => {
+                    const isDefault = workspaceDefaults.chartink.defaultPromptId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          updateWorkspaceDefaults(
+                            { chartink: { defaultPromptId: isDefault ? '' : p.id } },
+                            isDefault
+                              ? 'Cleared pinned default Chartink formula.'
+                              : `Set "${p.name}" as default Chartink formula.`
+                          )
+                        }
+                        className={`rounded-lg border p-2.5 text-left transition-colors cursor-pointer ${
+                          isDefault
+                            ? 'border-primary bg-primary-soft/45'
+                            : 'border-line bg-surface-secondary/35 hover:border-primary/60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-ink truncate">{p.name}</span>
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface border border-line text-ink-muted shrink-0">
+                            {p.defaultTimeframe}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-ink-muted truncate mt-1 font-mono">
+                          {p.prompt}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ==================== 2C. MODULES & WORKFLOW DEFAULTS ==================== */}
+          {activeSection === 'module-defaults' && (
+            <div className="space-y-6 text-xs">
+              {/* Startup & Global Navigation Defaults */}
+              <section className="rounded-xl border border-line bg-surface p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink">
+                      Startup &amp; Global Workspace Defaults
+                    </h3>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      Choose which page opens first and which default symbol loads across Research, Chart Studio, and Trade Planner.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => resetWorkspaceDefaultsSection('general')}
+                    className="h-8 px-3 rounded-lg border border-line bg-surface-secondary hover:border-primary text-ink font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Reset General
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Startup Page
+                    </label>
+                    <select
+                      value={workspaceDefaults.general.startupView}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults(
+                          { general: { startupView: e.target.value as NavViewId } },
+                          'Updated default startup page.'
+                        )
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink focus:outline-none focus:border-primary"
+                    >
+                      <option value="dashboard">Dashboard</option>
+                      <option value="chartink-screener">Chartink Formula Screener</option>
+                      <option value="index-rebalance">Nifty 50/100/200/500 Index Changes</option>
+                      <option value="chart-studio">Chart Studio</option>
+                      <option value="screener">Stock Screener</option>
+                      <option value="strategy-scanner">Strategy Scanner</option>
+                      <option value="stock-research">Stock Research</option>
+                      <option value="watchlists">Watchlists</option>
+                      <option value="trade-planner">Trade Planner</option>
+                      <option value="backtesting">Backtesting</option>
+                      <option value="seasonality">Seasonality</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Stock Symbol
+                    </label>
+                    <select
+                      value={workspaceDefaults.general.defaultSymbol}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults(
+                          { general: { defaultSymbol: e.target.value } },
+                          `Set ${e.target.value} as default stock symbol.`
+                        )
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 font-mono text-ink focus:outline-none focus:border-primary"
+                    >
+                      {instruments.map((inst) => (
+                        <option key={inst.symbol} value={inst.symbol}>
+                          {inst.symbol} — {inst.companyName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </section>
+
+              {/* Stock Screener & Strategy Scanner Defaults */}
+              <section className="rounded-xl border border-line bg-surface p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink">
+                      Stock Screener &amp; Strategy Scanner Defaults
+                    </h3>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      Initial index universe, rule combiner, sort column, and target watchlist for Screener &amp; Strategy Scanner.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => resetWorkspaceDefaultsSection('scanner')}
+                    className="h-8 px-3 rounded-lg border border-line bg-surface-secondary hover:border-primary text-ink font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Reset Screener/Scanner
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Stock Screener Universe
+                    </label>
+                    <select
+                      value={workspaceDefaults.scanner.screenerUniverse}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          scanner: { screenerUniverse: e.target.value as UniverseId | 'ALL' },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink"
+                    >
+                      <option value="ALL">All Tracked Equities</option>
+                      <option value="NIFTY_50">Nifty 50</option>
+                      <option value="NIFTY_NEXT_50">Nifty Next 50</option>
+                      <option value="NIFTY_100">Nifty 100</option>
+                      <option value="NIFTY_200">Nifty 200</option>
+                      <option value="NIFTY_500">Nifty 500 (Default)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="font-medium text-ink mb-1.5">Default Filter Logic</div>
+                    <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                      {(['AND', 'OR'] as const).map((logicVal) => (
+                        <button
+                          key={logicVal}
+                          type="button"
+                          onClick={() =>
+                            updateWorkspaceDefaults({ scanner: { screenerLogic: logicVal } })
+                          }
+                          className={`px-3.5 py-1.5 rounded-md font-mono font-medium cursor-pointer ${
+                            workspaceDefaults.scanner.screenerLogic === logicVal
+                              ? 'bg-surface text-primary font-semibold'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {logicVal}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Screener Sort
+                    </label>
+                    <select
+                      value={workspaceDefaults.scanner.screenerSortKey}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          scanner: { screenerSortKey: e.target.value as ScreenerSortKey },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink"
+                    >
+                      <option value="score">Rule-Alignment Score</option>
+                      <option value="changePct">% Change</option>
+                      <option value="rsi">RSI (14)</option>
+                      <option value="rvol">Relative Volume (RVOL)</option>
+                      <option value="close">Close Price</option>
+                      <option value="roce">ROCE %</option>
+                      <option value="pe">P/E Ratio</option>
+                      <option value="symbol">Symbol</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Strategy Scanner Universe
+                    </label>
+                    <select
+                      value={workspaceDefaults.scanner.scannerUniverse}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          scanner: { scannerUniverse: e.target.value as UniverseId },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink"
+                    >
+                      <option value="NIFTY_50">Nifty 50</option>
+                      <option value="NIFTY_NEXT_50">Nifty Next 50</option>
+                      <option value="NIFTY_100">Nifty 100</option>
+                      <option value="NIFTY_200">Nifty 200</option>
+                      <option value="NIFTY_500">Nifty 500 (Default)</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block font-medium text-ink mb-1.5">
+                      Screener Target Watchlist
+                    </label>
+                    <select
+                      value={workspaceDefaults.scanner.defaultWatchlistId}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          scanner: { defaultWatchlistId: e.target.value },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink"
+                    >
+                      <option value="">First Personal Watchlist (Default)</option>
+                      {watchlists.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({w.items.length} stocks)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </section>
+
+              {/* Backtesting Defaults */}
+              <section className="rounded-xl border border-line bg-surface p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink">
+                      Historical Backtesting Defaults
+                    </h3>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      Pre-fills replay mode, universe, position caps, NSE brokerage, and walk-forward split (Capital, Risk %, and Slippage inherit from Risk &amp; Position Sizing).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => resetWorkspaceDefaultsSection('backtest')}
+                    className="h-8 px-3 rounded-lg border border-line bg-surface-secondary hover:border-primary text-ink font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Reset Backtest
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                  <div>
+                    <div className="font-medium text-ink mb-1.5">Default Replay Mode</div>
+                    <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                      {(
+                        [
+                          ['universe', 'Universe'],
+                          ['single_stock', 'Single Stock'],
+                        ] as const
+                      ).map(([m, label]) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => updateWorkspaceDefaults({ backtest: { mode: m } })}
+                          className={`px-3 py-1.5 rounded-md font-medium whitespace-nowrap cursor-pointer ${
+                            workspaceDefaults.backtest.mode === m
+                              ? 'bg-surface text-primary font-semibold'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Backtest Universe
+                    </label>
+                    <select
+                      value={workspaceDefaults.backtest.universe}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          backtest: { universe: e.target.value as UniverseId },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink"
+                    >
+                      <option value="NIFTY_50">Nifty 50</option>
+                      <option value="NIFTY_NEXT_50">Nifty Next 50</option>
+                      <option value="NIFTY_100">Nifty 100</option>
+                      <option value="NIFTY_200">Nifty 200</option>
+                      <option value="NIFTY_500">Nifty 500</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="font-medium text-ink mb-1.5">Walk-Forward Train Split</div>
+                    <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                      {(
+                        [
+                          [0.6, '60 / 40'],
+                          [0.7, '70 / 30'],
+                          [0.8, '80 / 20'],
+                        ] as const
+                      ).map(([ratio, label]) => (
+                        <button
+                          key={ratio}
+                          type="button"
+                          onClick={() =>
+                            updateWorkspaceDefaults({ backtest: { walkForwardTrainRatio: ratio } })
+                          }
+                          className={`px-2.5 py-1.5 rounded-md font-mono font-medium cursor-pointer ${
+                            workspaceDefaults.backtest.walkForwardTrainRatio === ratio
+                              ? 'bg-surface text-primary font-semibold'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Max Open Positions
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={25}
+                      value={workspaceDefaults.backtest.maxOpenPositions}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          backtest: {
+                            maxOpenPositions: Math.max(1, Math.min(25, Number(e.target.value) || 5)),
+                          },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 font-mono text-ink"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Max Holding Bars (Time Stop)
+                    </label>
+                    <input
+                      type="number"
+                      min={3}
+                      max={200}
+                      value={workspaceDefaults.backtest.maxHoldingBars}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          backtest: {
+                            maxHoldingBars: Math.max(3, Math.min(200, Number(e.target.value) || 25)),
+                          },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 font-mono text-ink"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Brokerage per Order (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={workspaceDefaults.backtest.brokeragePerOrder}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          backtest: {
+                            brokeragePerOrder: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 font-mono text-ink"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-3 pt-2 border-t border-line cursor-pointer">
+                  <span className="text-ink">
+                    Conservative same-bar conflict resolution (assume Stop-Loss triggers before Target)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={workspaceDefaults.backtest.conservativeSameBarSlFirst}
+                    onChange={(e) =>
+                      updateWorkspaceDefaults({
+                        backtest: { conservativeSameBarSlFirst: e.target.checked },
+                      })
+                    }
+                    className="h-4 w-4 accent-primary cursor-pointer"
+                  />
+                </label>
+              </section>
+
+              {/* Trade Planner & Seasonality Defaults */}
+              <section className="rounded-xl border border-line bg-surface p-5 space-y-5">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink">
+                    Trade Planner &amp; Seasonality Defaults
+                  </h3>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    Default setup methods in Trade Planner and initial benchmark/display style in Monthly Seasonality.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Planner Timeframe
+                    </label>
+                    <select
+                      value={workspaceDefaults.general.plannerTimeframe}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          general: { plannerTimeframe: e.target.value as Timeframe },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink"
+                    >
+                      <option value="15m">15 Minutes</option>
+                      <option value="1H">1 Hour</option>
+                      <option value="1D">Daily (1D)</option>
+                      <option value="1W">Weekly (1W)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Entry Method
+                    </label>
+                    <select
+                      value={workspaceDefaults.general.plannerEntryMethod}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          general: { plannerEntryMethod: e.target.value },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2 text-ink"
+                    >
+                      <option>Current available price</option>
+                      <option>Confirmed breakout level</option>
+                      <option>Moving average pullback</option>
+                      <option>Support bounce</option>
+                      <option>Manual entry</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Stop-Loss Method
+                    </label>
+                    <select
+                      value={workspaceDefaults.general.plannerStopLossMethod}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          general: { plannerStopLossMethod: e.target.value },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2 text-ink"
+                    >
+                      <option>Recent confirmed swing low</option>
+                      <option>Recent confirmed swing high</option>
+                      <option>ATR-based (2x ATR)</option>
+                      <option>Support / Resistance based</option>
+                      <option>Supertrend based</option>
+                      <option>Fixed percentage (3%)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Default Target Method
+                    </label>
+                    <select
+                      value={workspaceDefaults.general.plannerTargetMethod}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          general: { plannerTargetMethod: e.target.value },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2 text-ink"
+                    >
+                      <option>Fixed Risk/Reward Ratio</option>
+                      <option>Resistance / Support Levels</option>
+                      <option>ATR Multiples</option>
+                      <option>Manual Targets</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-line grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Seasonality Benchmark
+                    </label>
+                    <select
+                      value={workspaceDefaults.general.seasonalityTarget}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          general: { seasonalityTarget: e.target.value },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 text-ink"
+                    >
+                      <option value="NIFTY 50">NSE Nifty 50</option>
+                      <option value="BSE SENSEX">BSE Sensex 30</option>
+                      <option value="NIFTY BANK">NSE Nifty Bank</option>
+                      <option value="NIFTY IT">NSE Nifty IT</option>
+                      <option value="NIFTY 500">NSE Nifty 500</option>
+                      <option value={workspaceDefaults.general.defaultSymbol}>
+                        Default Stock ({workspaceDefaults.general.defaultSymbol})
+                      </option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Seasonality Start Year
+                    </label>
+                    <select
+                      value={workspaceDefaults.general.seasonalityStartYear}
+                      onChange={(e) =>
+                        updateWorkspaceDefaults({
+                          general: { seasonalityStartYear: Number(e.target.value) || 2000 },
+                        })
+                      }
+                      className="w-full h-9 rounded-lg bg-surface-secondary border border-line px-2.5 font-mono text-ink"
+                    >
+                      {[2000, 2005, 2010, 2015, 2020].map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="font-medium text-ink mb-1.5">Seasonality Palette</div>
+                    <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                      {(
+                        [
+                          ['classic', 'Classic'],
+                          ['heatmap', 'Heatmap'],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() =>
+                            updateWorkspaceDefaults({
+                              general: { seasonalityColorMode: mode },
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-md font-medium cursor-pointer ${
+                            workspaceDefaults.general.seasonalityColorMode === mode
+                              ? 'bg-surface text-primary font-semibold'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="font-medium text-ink mb-1.5">Year Sort Order</div>
+                    <div className="inline-flex rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                      {(
+                        [
+                          ['asc', 'Oldest'],
+                          ['desc', 'Newest'],
+                        ] as const
+                      ).map(([ord, label]) => (
+                        <button
+                          key={ord}
+                          type="button"
+                          onClick={() =>
+                            updateWorkspaceDefaults({
+                              general: { seasonalitySortOrder: ord },
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-md font-medium cursor-pointer ${
+                            workspaceDefaults.general.seasonalitySortOrder === ord
+                              ? 'bg-surface text-primary font-semibold'
+                              : 'text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </section>
             </div>
           )}

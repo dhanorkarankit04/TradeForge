@@ -8,6 +8,7 @@ import {
   Send,
   Trash2,
 } from 'lucide-react';
+import { loadPageState, savePageState } from '../engine/pageState';
 import { formatINR } from '../engine/risk';
 import {
   evaluateConditionGroup,
@@ -54,34 +55,79 @@ export function ScreenerView({
     notify,
   } = store;
 
-  const [universe, setUniverse] = useState<UniverseId | 'ALL'>('NIFTY_500');
-  const [sector, setSector] = useState<string>(initialSector || 'ALL');
-  const [search, setSearch] = useState('');
-  const [logic, setLogic] = useState<'AND' | 'OR'>('AND');
-  const [rules, setRules] = useState<StrategyRule[]>([
-    {
-      id: 'scr-1',
-      leftType: 'indicator',
-      leftField: 'RSI',
-      leftPeriod: 14,
-      operator: 'between',
-      rightType: 'range',
-      rightMin: 45,
-      rightMax: 78,
-    },
-  ]);
+  const scannerDefaults = store.workspaceDefaults.scanner;
+  const savedScreener = useMemo(() => {
+    const defaultWl =
+      scannerDefaults.defaultWatchlistId &&
+      watchlists.some((w) => w.id === scannerDefaults.defaultWatchlistId)
+        ? scannerDefaults.defaultWatchlistId
+        : watchlists.find((w) => !w.isSmart)?.id ?? watchlists[0]?.id ?? '';
+    return loadPageState<{
+      universe: UniverseId | 'ALL';
+      sector: string;
+      search: string;
+      logic: 'AND' | 'OR';
+      rules: StrategyRule[];
+      sortKey: SortKey;
+      sortAsc: boolean;
+      targetWatchlistId: string;
+    }>('screener', {
+      universe: scannerDefaults.screenerUniverse,
+      sector: 'ALL',
+      search: '',
+      logic: scannerDefaults.screenerLogic,
+      rules: [
+        {
+          id: 'scr-1',
+          leftType: 'indicator',
+          leftField: 'RSI',
+          leftPeriod: 14,
+          operator: 'between',
+          rightType: 'range',
+          rightMin: 45,
+          rightMax: 78,
+        },
+      ],
+      sortKey: scannerDefaults.screenerSortKey,
+      sortAsc: false,
+      targetWatchlistId: defaultWl,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const [sortKey, setSortKey] = useState<SortKey>('score');
-  const [sortAsc, setSortAsc] = useState(false);
+  const [universe, setUniverse] = useState<UniverseId | 'ALL'>(() => savedScreener.universe);
+  const [sector, setSector] = useState<string>(() => initialSector || savedScreener.sector || 'ALL');
+  const [search, setSearch] = useState(() => savedScreener.search);
+  const [logic, setLogic] = useState<'AND' | 'OR'>(() => savedScreener.logic);
+  const [rules, setRules] = useState<StrategyRule[]>(() => savedScreener.rules);
+
+  const [sortKey, setSortKey] = useState<SortKey>(() => savedScreener.sortKey);
+  const [sortAsc, setSortAsc] = useState(() => savedScreener.sortAsc);
   const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
-  const [targetWatchlistId, setTargetWatchlistId] = useState(
-    watchlists.find((w) => !w.isSmart)?.id ?? watchlists[0]?.id ?? ''
+  const [targetWatchlistId, setTargetWatchlistId] = useState(() =>
+    watchlists.some((w) => w.id === savedScreener.targetWatchlistId)
+      ? savedScreener.targetWatchlistId
+      : watchlists.find((w) => !w.isSmart)?.id ?? watchlists[0]?.id ?? ''
   );
   const [presetName, setPresetName] = useState('');
 
   useEffect(() => {
     if (initialSector) setSector(initialSector);
   }, [initialSector]);
+
+  // Always persist last Stock Screener settings automatically
+  useEffect(() => {
+    savePageState('screener', {
+      universe,
+      sector,
+      search,
+      logic,
+      rules,
+      sortKey,
+      sortAsc,
+      targetWatchlistId,
+    });
+  }, [universe, sector, search, logic, rules, sortKey, sortAsc, targetWatchlistId]);
 
   const sectors = useMemo(
     () => Array.from(new Set(instruments.map((i) => i.sector))).sort(),

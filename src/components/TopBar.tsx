@@ -60,6 +60,7 @@ const VIEW_BREADCRUMBS: Record<NavViewId, [string, string]> = {
   'market-overview': ['Overview', 'Market Overview'],
   screener: ['Research', 'Stock Screener'],
   'chartink-screener': ['Research', 'Chartink Screener'],
+  'index-rebalance': ['Research', 'Nifty 50/100/200/500 Changes'],
   'stock-research': ['Research', 'Stock Research'],
   'chart-studio': ['Research', 'Chart Studio'],
   seasonality: ['Research', 'Seasonality Monthly'],

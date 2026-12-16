@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Calculator, CheckCircle2, LineChart, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { loadPageState, savePageState } from '../engine/pageState';
 import { calculateTradePlanMetrics, formatINR, formatIST } from '../engine/risk';
 import { TradeForgeStore } from '../store/useTradeForgeStore';
 import { Timeframe, TradePlan, TradeSetupStatus } from '../types/tradeforge';
@@ -52,19 +53,84 @@ export function TradePlannerView({
     notify,
   } = store;
 
-  const [symbol, setSymbol] = useState(initialSymbol || instruments[0]?.symbol || 'RELIANCE');
-  const [direction, setDirection] = useState<'bullish' | 'bearish'>('bullish');
-  const [timeframe, setTimeframe] = useState<Timeframe>('1D');
-  const [strategyName, setStrategyName] = useState(
-    initialStrategyName || 'Swing Momentum Breakout'
-  );
-  const [entryMethod, setEntryMethod] = useState('Current available price');
-  const [stopLossMethod, setStopLossMethod] = useState('Recent confirmed swing low');
-  const [targetMethod, setTargetMethod] = useState('Fixed Risk/Reward Ratio');
+  const generalDefaults = store.workspaceDefaults.general;
+  const fallbackSymbol = instruments.some((i) => i.symbol === generalDefaults.defaultSymbol)
+    ? generalDefaults.defaultSymbol
+    : instruments[0]?.symbol || 'RELIANCE';
 
-  const [virtualCapital, setVirtualCapital] = useState(riskDefaults.virtualCapital);
-  const [riskPercent, setRiskPercent] = useState(riskDefaults.riskPercent);
-  const [slippagePct, setSlippagePct] = useState(riskDefaults.slippagePct);
+  const savedPlanner = useMemo(
+    () =>
+      loadPageState<{
+        symbol: string;
+        direction: 'bullish' | 'bearish';
+        timeframe: Timeframe;
+        strategyName: string;
+        entryMethod: string;
+        stopLossMethod: string;
+        targetMethod: string;
+        virtualCapital: number;
+        riskPercent: number;
+        slippagePct: number;
+      }>('trade-planner', {
+        symbol: fallbackSymbol,
+        direction: 'bullish',
+        timeframe: generalDefaults.plannerTimeframe,
+        strategyName: 'Swing Momentum Breakout',
+        entryMethod: generalDefaults.plannerEntryMethod,
+        stopLossMethod: generalDefaults.plannerStopLossMethod,
+        targetMethod: generalDefaults.plannerTargetMethod,
+        virtualCapital: riskDefaults.virtualCapital,
+        riskPercent: riskDefaults.riskPercent,
+        slippagePct: riskDefaults.slippagePct,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const [symbol, setSymbol] = useState(
+    initialSymbol ||
+      (instruments.some((i) => i.symbol === savedPlanner.symbol)
+        ? savedPlanner.symbol
+        : fallbackSymbol)
+  );
+  const [direction, setDirection] = useState<'bullish' | 'bearish'>(() => savedPlanner.direction);
+  const [timeframe, setTimeframe] = useState<Timeframe>(() => savedPlanner.timeframe);
+  const [strategyName, setStrategyName] = useState(
+    initialStrategyName || savedPlanner.strategyName || 'Swing Momentum Breakout'
+  );
+  const [entryMethod, setEntryMethod] = useState(() => savedPlanner.entryMethod);
+  const [stopLossMethod, setStopLossMethod] = useState(() => savedPlanner.stopLossMethod);
+  const [targetMethod, setTargetMethod] = useState(() => savedPlanner.targetMethod);
+
+  const [virtualCapital, setVirtualCapital] = useState(() => savedPlanner.virtualCapital);
+  const [riskPercent, setRiskPercent] = useState(() => savedPlanner.riskPercent);
+  const [slippagePct, setSlippagePct] = useState(() => savedPlanner.slippagePct);
+
+  useEffect(() => {
+    savePageState('trade-planner', {
+      symbol,
+      direction,
+      timeframe,
+      strategyName,
+      entryMethod,
+      stopLossMethod,
+      targetMethod,
+      virtualCapital,
+      riskPercent,
+      slippagePct,
+    });
+  }, [
+    symbol,
+    direction,
+    timeframe,
+    strategyName,
+    entryMethod,
+    stopLossMethod,
+    targetMethod,
+    virtualCapital,
+    riskPercent,
+    slippagePct,
+  ]);
 
   const [calculatedEntry, setCalculatedEntry] = useState(0);
   const [entryPrice, setEntryPrice] = useState(0);

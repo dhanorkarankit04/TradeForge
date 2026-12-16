@@ -16,6 +16,11 @@ import {
 import { runHistoricalBacktest } from '../engine/backtest';
 import { getPreferredHistoryRange } from '../engine/userChartConfig';
 import {
+  buildBaselineIndexSnapshots,
+  INITIAL_INDEX_CHANGE_HISTORY,
+} from '../data/indexRebalance';
+import { clearPageState, PAGE_STATE_STORAGE_KEY } from '../engine/pageState';
+import {
   AlertChannelConfig,
   AlertLogItem,
   BacktestConfig,
@@ -26,6 +31,8 @@ import {
   DarkPaletteId,
   DEFAULT_HISTORY_RANGE,
   ExchangeId,
+  IndexChangeEvent,
+  IndexConstituentItem,
   Instrument,
   JournalEntry,
   OHLCVCandle,
@@ -45,10 +52,12 @@ import {
   TechnicalSnapshot,
   ThemePreference,
   Timeframe,
+  TrackedNiftyIndexId,
   TradePlan,
   TradeSetupStatus,
   UniverseId,
   Watchlist,
+  WorkspaceDefaults,
 } from '../types/tradeforge';
 
 interface LiveChartPayload {
@@ -128,6 +137,10 @@ const STORAGE_KEYS = {
   scanRuns: 'tradeforge_scan_runs_v1',
   customCandles: 'tradeforge_custom_candles_v1',
   customInstruments: 'tradeforge_custom_instruments_v1',
+  workspaceDefaults: 'tradeforge_workspace_defaults_v1',
+  indexSnapshots: 'tradeforge_index_snapshots_v1',
+  indexChanges: 'tradeforge_index_changes_v1',
+  indexLastSync: 'tradeforge_index_last_sync_v1',
 };
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -302,6 +315,58 @@ const DEFAULT_ALERT_CHANNELS: AlertChannelConfig = {
   defaultCooldownMinutes: 60,
 };
 
+export const DEFAULT_WORKSPACE_DEFAULTS: WorkspaceDefaults = {
+  chartink: {
+    defaultUniverse: 'NIFTY_50',
+    defaultTimeframe: '1D',
+    defaultPromptId: '',
+    crossoverLookback: 3,
+    autoRescanSec: 0,
+    defaultSortBy: 'changePct',
+    defaultSortAsc: false,
+    confluenceOnly: false,
+    hoverPreviewEnabled: true,
+    targetWatchlistId: '',
+  },
+  scanner: {
+    screenerUniverse: 'NIFTY_500',
+    screenerLogic: 'AND',
+    screenerSortKey: 'score',
+    scannerUniverse: 'NIFTY_500',
+    defaultWatchlistId: '',
+  },
+  backtest: {
+    mode: 'universe',
+    universe: 'NIFTY_50',
+    maxOpenPositions: 5,
+    maxHoldingBars: 25,
+    brokeragePerOrder: 20,
+    conservativeSameBarSlFirst: true,
+    walkForwardTrainRatio: 0.7,
+  },
+  general: {
+    startupView: 'dashboard',
+    defaultSymbol: 'RELIANCE',
+    plannerTimeframe: '1D',
+    plannerEntryMethod: 'Current available price',
+    plannerStopLossMethod: 'Recent confirmed swing low',
+    plannerTargetMethod: 'Fixed Risk/Reward Ratio',
+    seasonalityTarget: 'NIFTY 50',
+    seasonalityStartYear: 2000,
+    seasonalityColorMode: 'classic',
+    seasonalitySortOrder: 'asc',
+  },
+};
+
+function mergeWorkspaceDefaults(raw: Partial<WorkspaceDefaults> | null | undefined): WorkspaceDefaults {
+  return {
+    chartink: { ...DEFAULT_WORKSPACE_DEFAULTS.chartink, ...(raw?.chartink ?? {}) },
+    scanner: { ...DEFAULT_WORKSPACE_DEFAULTS.scanner, ...(raw?.scanner ?? {}) },
+    backtest: { ...DEFAULT_WORKSPACE_DEFAULTS.backtest, ...(raw?.backtest ?? {}) },
+    general: { ...DEFAULT_WORKSPACE_DEFAULTS.general, ...(raw?.general ?? {}) },
+  };
+}
+
 export function useTradeForgeStore() {
   const [theme, setThemeState] = useState<ThemePreference>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.theme);
@@ -418,6 +483,33 @@ export function useTradeForgeStore() {
   const [alertChannels, setAlertChannelsState] = useState<AlertChannelConfig>(() =>
     loadJson(STORAGE_KEYS.alertChannels, DEFAULT_ALERT_CHANNELS)
   );
+  const [workspaceDefaults, setWorkspaceDefaultsState] = useState<WorkspaceDefaults>(() =>
+    mergeWorkspaceDefaults(
+      loadJson<Partial<WorkspaceDefaults>>(STORAGE_KEYS.workspaceDefaults, {})
+    )
+  );
+  const [indexSnapshots, setIndexSnapshotsState] = useState<
+    Record<TrackedNiftyIndexId, IndexConstituentItem[]>
+  >(() => {
+    const baseline = buildBaselineIndexSnapshots();
+    const saved = loadJson<Partial<Record<TrackedNiftyIndexId, IndexConstituentItem[]>>>(
+      STORAGE_KEYS.indexSnapshots,
+      {}
+    );
+    return {
+      NIFTY_50: saved.NIFTY_50?.length ? saved.NIFTY_50 : baseline.NIFTY_50,
+      NIFTY_100: saved.NIFTY_100?.length ? saved.NIFTY_100 : baseline.NIFTY_100,
+      NIFTY_200: saved.NIFTY_200?.length ? saved.NIFTY_200 : baseline.NIFTY_200,
+      NIFTY_500: saved.NIFTY_500?.length ? saved.NIFTY_500 : baseline.NIFTY_500,
+    };
+  });
+  const [indexChanges, setIndexChangesState] = useState<IndexChangeEvent[]>(() =>
+    loadJson<IndexChangeEvent[]>(STORAGE_KEYS.indexChanges, INITIAL_INDEX_CHANGE_HISTORY)
+  );
+  const [lastIndexSyncUtc, setLastIndexSyncUtc] = useState<string | null>(() =>
+    localStorage.getItem(STORAGE_KEYS.indexLastSync)
+  );
+  const [isSyncingIndexConstituents, setIsSyncingIndexConstituents] = useState(false);
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>(() =>
     loadJson(STORAGE_KEYS.journal, [
       {
@@ -2372,6 +2464,9 @@ export function useTradeForgeStore() {
       'tradeforge_user_chart_templates_v1',
       'tradeforge_user_active_template_v1',
       'tradeforge_chart_indicators_v1',
+      'tradeforge_chartink_prompts_v2',
+      'tradeforge_custom_universe_v1',
+      PAGE_STATE_STORAGE_KEY,
     ];
     const allKeys = [...Object.values(STORAGE_KEYS), ...extraKeys];
     for (const key of allKeys) {
@@ -2426,6 +2521,9 @@ export function useTradeForgeStore() {
         'tradeforge_user_chart_templates_v1',
         'tradeforge_user_active_template_v1',
         'tradeforge_chart_indicators_v1',
+        'tradeforge_chartink_prompts_v2',
+        'tradeforge_custom_universe_v1',
+        PAGE_STATE_STORAGE_KEY,
       ]);
       let count = 0;
       for (const [k, v] of Object.entries(record.storage)) {
@@ -2447,12 +2545,350 @@ export function useTradeForgeStore() {
     [notify]
   );
 
+  const updateWorkspaceDefaults = useCallback(
+    (
+      patch: {
+        chartink?: Partial<WorkspaceDefaults['chartink']>;
+        scanner?: Partial<WorkspaceDefaults['scanner']>;
+        backtest?: Partial<WorkspaceDefaults['backtest']>;
+        general?: Partial<WorkspaceDefaults['general']>;
+      },
+      toastLabel?: string
+    ) => {
+      setWorkspaceDefaultsState((prev) => {
+        const next: WorkspaceDefaults = {
+          chartink: { ...prev.chartink, ...(patch.chartink ?? {}) },
+          scanner: { ...prev.scanner, ...(patch.scanner ?? {}) },
+          backtest: { ...prev.backtest, ...(patch.backtest ?? {}) },
+          general: { ...prev.general, ...(patch.general ?? {}) },
+        };
+        saveJson(STORAGE_KEYS.workspaceDefaults, next);
+        return next;
+      });
+      if (toastLabel) {
+        notify(toastLabel, 'success');
+      }
+    },
+    [notify]
+  );
+
+  const resetWorkspaceDefaultsSection = useCallback(
+    (section: keyof WorkspaceDefaults | 'all') => {
+      setWorkspaceDefaultsState((prev) => {
+        const next: WorkspaceDefaults =
+          section === 'all'
+            ? mergeWorkspaceDefaults({})
+            : {
+                ...prev,
+                [section]: { ...DEFAULT_WORKSPACE_DEFAULTS[section] },
+              };
+        saveJson(STORAGE_KEYS.workspaceDefaults, next);
+        return next;
+      });
+      notify(
+        section === 'chartink'
+          ? 'Restored Chartink Screener defaults.'
+          : section === 'all'
+            ? 'Restored all workspace default settings.'
+            : `Restored ${section} default settings.`,
+        'info'
+      );
+    },
+    [notify]
+  );
+
+  const indexSnapshotsRef = useRef(indexSnapshots);
+  indexSnapshotsRef.current = indexSnapshots;
+
+  const applyConstituentListDiff = useCallback(
+    (
+      indexId: TrackedNiftyIndexId,
+      nextList: IndexConstituentItem[],
+      source: IndexChangeEvent['source'],
+      notePrefix?: string
+    ) => {
+      const prevList = indexSnapshotsRef.current[indexId] ?? [];
+      const prevMap = new Map<string, IndexConstituentItem>(
+        prevList.map((item) => [item.symbol.toUpperCase(), item])
+      );
+      const nextMap = new Map<string, IndexConstituentItem>();
+      const cleanedNext: IndexConstituentItem[] = [];
+      for (const item of nextList) {
+        const sym = item.symbol.trim().toUpperCase();
+        if (!sym || nextMap.has(sym)) continue;
+        const normalized: IndexConstituentItem = {
+          symbol: sym,
+          companyName: item.companyName?.trim() || sym,
+          sector: item.sector?.trim() || 'NSE Equity',
+          isin: item.isin,
+        };
+        nextMap.set(sym, normalized);
+        cleanedNext.push(normalized);
+      }
+
+      const nowIso = new Date().toISOString();
+      const today = nowIso.slice(0, 10);
+      const newEvents: IndexChangeEvent[] = [];
+
+      for (const [sym, item] of nextMap.entries()) {
+        if (!prevMap.has(sym)) {
+          newEvents.push({
+            id: `idx-${indexId}-add-${sym}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            indexId,
+            symbol: sym,
+            companyName: item.companyName,
+            sector: item.sector,
+            action: 'ADDED',
+            effectiveDate: today,
+            detectedAtUtc: nowIso,
+            source,
+            note: notePrefix
+              ? `${notePrefix}: added to ${indexId.replace('_', ' ')}`
+              : `Added to ${indexId.replace('_', ' ')}`,
+          });
+        }
+      }
+
+      for (const [sym, item] of prevMap.entries()) {
+        if (!nextMap.has(sym)) {
+          newEvents.push({
+            id: `idx-${indexId}-rem-${sym}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            indexId,
+            symbol: sym,
+            companyName: item.companyName,
+            sector: item.sector,
+            action: 'REMOVED',
+            effectiveDate: today,
+            detectedAtUtc: nowIso,
+            source,
+            note: notePrefix
+              ? `${notePrefix}: removed from ${indexId.replace('_', ' ')}`
+              : `Removed from ${indexId.replace('_', ' ')}`,
+          });
+        }
+      }
+
+      setIndexSnapshotsState((prev) => {
+        const updated = { ...prev, [indexId]: cleanedNext };
+        saveJson(STORAGE_KEYS.indexSnapshots, updated);
+        return updated;
+      });
+
+      if (newEvents.length > 0) {
+        setIndexChangesState((prev) => {
+          const updated = [...newEvents, ...prev].slice(0, 500);
+          saveJson(STORAGE_KEYS.indexChanges, updated);
+          return updated;
+        });
+      }
+
+      return {
+        added: newEvents.filter((e) => e.action === 'ADDED').length,
+        removed: newEvents.filter((e) => e.action === 'REMOVED').length,
+      };
+    },
+    []
+  );
+
+  const addConstituentToIndex = useCallback(
+    (
+      indexId: TrackedNiftyIndexId,
+      symbolRaw: string,
+      companyName?: string,
+      sector?: string,
+      note?: string
+    ) => {
+      const symbol = symbolRaw.trim().toUpperCase().replace(/[^A-Z0-9&-]/g, '');
+      if (!symbol) return false;
+      const current = indexSnapshotsRef.current[indexId] ?? [];
+      if (current.some((c) => c.symbol === symbol)) {
+        notify(`${symbol} is already in ${indexId.replace('_', ' ')}.`, 'warning');
+        return false;
+      }
+      const nextItem: IndexConstituentItem = {
+        symbol,
+        companyName: companyName?.trim() || symbol,
+        sector: sector?.trim() || 'NSE Equity',
+      };
+      const updatedList = [nextItem, ...current];
+      setIndexSnapshotsState((prev) => {
+        const next = { ...prev, [indexId]: updatedList };
+        saveJson(STORAGE_KEYS.indexSnapshots, next);
+        return next;
+      });
+      const nowIso = new Date().toISOString();
+      const ev: IndexChangeEvent = {
+        id: `idx-${indexId}-add-${symbol}-${Date.now()}`,
+        indexId,
+        symbol,
+        companyName: nextItem.companyName,
+        sector: nextItem.sector,
+        action: 'ADDED',
+        effectiveDate: nowIso.slice(0, 10),
+        detectedAtUtc: nowIso,
+        source: 'Manual',
+        note: note?.trim() || `Added to ${indexId.replace('_', ' ')}`,
+      };
+      setIndexChangesState((prev) => {
+        const next = [ev, ...prev].slice(0, 500);
+        saveJson(STORAGE_KEYS.indexChanges, next);
+        return next;
+      });
+      notify(`Recorded addition: ${symbol} → ${indexId.replace('_', ' ')}.`, 'success');
+      return true;
+    },
+    [notify]
+  );
+
+  const removeConstituentFromIndex = useCallback(
+    (indexId: TrackedNiftyIndexId, symbolRaw: string, note?: string) => {
+      const symbol = symbolRaw.trim().toUpperCase();
+      const current = indexSnapshotsRef.current[indexId] ?? [];
+      const existing = current.find((c) => c.symbol === symbol);
+      if (!existing) return false;
+      const updatedList = current.filter((c) => c.symbol !== symbol);
+      setIndexSnapshotsState((prev) => {
+        const next = { ...prev, [indexId]: updatedList };
+        saveJson(STORAGE_KEYS.indexSnapshots, next);
+        return next;
+      });
+      const nowIso = new Date().toISOString();
+      const ev: IndexChangeEvent = {
+        id: `idx-${indexId}-rem-${symbol}-${Date.now()}`,
+        indexId,
+        symbol: existing.symbol,
+        companyName: existing.companyName,
+        sector: existing.sector,
+        action: 'REMOVED',
+        effectiveDate: nowIso.slice(0, 10),
+        detectedAtUtc: nowIso,
+        source: 'Manual',
+        note: note?.trim() || `Removed from ${indexId.replace('_', ' ')}`,
+      };
+      setIndexChangesState((prev) => {
+        const next = [ev, ...prev].slice(0, 500);
+        saveJson(STORAGE_KEYS.indexChanges, next);
+        return next;
+      });
+      notify(`Recorded removal: ${symbol} removed from ${indexId.replace('_', ' ')}.`, 'info');
+      return true;
+    },
+    [notify]
+  );
+
+  const deleteIndexChangeEvent = useCallback((id: string) => {
+    setIndexChangesState((prev) => {
+      const next = prev.filter((e) => e.id !== id);
+      saveJson(STORAGE_KEYS.indexChanges, next);
+      return next;
+    });
+  }, []);
+
+  const syncLiveIndexConstituents = useCallback(
+    async (forceRefresh = true) => {
+      if (import.meta.env.VITE_STATIC_PAGES === 'true') {
+        notify(
+          'Live NSE CSV sync requires the backend server (e.g. Render.com). You can still log or compare index lists below.',
+          'warning'
+        );
+        return { ok: false, totalAdded: 0, totalRemoved: 0 };
+      }
+
+      setIsSyncingIndexConstituents(true);
+      try {
+        const res = await fetch(
+          `/api/market/index-constituents?index=ALL${forceRefresh ? '&refresh=1' : ''}`
+        );
+        if (!res.ok) {
+          const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+          notify(
+            errJson.error || 'Could not reach official NSE Indices CSV feed right now.',
+            'warning'
+          );
+          return { ok: false, totalAdded: 0, totalRemoved: 0 };
+        }
+        const data = (await res.json()) as {
+          fetchedAtUtc: string;
+          indices: Partial<
+            Record<
+              TrackedNiftyIndexId,
+              {
+                indexId: TrackedNiftyIndexId;
+                source: string;
+                fetchedAtUtc: string;
+                constituents: IndexConstituentItem[];
+              }
+            >
+          >;
+          failedIndices: TrackedNiftyIndexId[];
+        };
+
+        let totalAdded = 0;
+        let totalRemoved = 0;
+        const syncedCount = Object.keys(data.indices ?? {}).length;
+
+        const order: TrackedNiftyIndexId[] = ['NIFTY_50', 'NIFTY_100', 'NIFTY_200', 'NIFTY_500'];
+        for (const id of order) {
+          const entry = data.indices?.[id];
+          if (!entry || !Array.isArray(entry.constituents) || entry.constituents.length === 0) {
+            continue;
+          }
+          const diff = applyConstituentListDiff(
+            id,
+            entry.constituents,
+            'Live NSE Sync',
+            `Live sync (${entry.source})`
+          );
+          totalAdded += diff.added;
+          totalRemoved += diff.removed;
+        }
+
+        const stamp = data.fetchedAtUtc || new Date().toISOString();
+        setLastIndexSyncUtc(stamp);
+        localStorage.setItem(STORAGE_KEYS.indexLastSync, stamp);
+
+        if (totalAdded > 0 || totalRemoved > 0) {
+          notify(
+            `NSE Index Sync complete (${syncedCount}/4 indices): detected +${totalAdded} added and -${totalRemoved} removed stocks.`,
+            'success'
+          );
+        } else {
+          notify(
+            `NSE Index Sync complete (${syncedCount}/4 indices): all constituents are up to date with no new changes.`,
+            'info'
+          );
+        }
+        return { ok: true, totalAdded, totalRemoved };
+      } catch {
+        notify('Network error while syncing live NSE constituent lists.', 'warning');
+        return { ok: false, totalAdded: 0, totalRemoved: 0 };
+      } finally {
+        setIsSyncingIndexConstituents(false);
+      }
+    },
+    [applyConstituentListDiff, notify]
+  );
+
+  const resetIndexTracking = useCallback(() => {
+    const baseline = buildBaselineIndexSnapshots();
+    setIndexSnapshotsState(baseline);
+    saveJson(STORAGE_KEYS.indexSnapshots, baseline);
+    setIndexChangesState(INITIAL_INDEX_CHANGE_HISTORY);
+    saveJson(STORAGE_KEYS.indexChanges, INITIAL_INDEX_CHANGE_HISTORY);
+    setLastIndexSyncUtc(null);
+    localStorage.removeItem(STORAGE_KEYS.indexLastSync);
+    notify('Restored baseline Nifty 50/100/200/500 snapshots & rebalance log.', 'info');
+  }, [notify]);
+
   const resetAllLocalData = useCallback(() => {
     const extraKeys = [
       'tradeforge_user_chart_config_v1',
       'tradeforge_user_chart_templates_v1',
       'tradeforge_user_active_template_v1',
       'tradeforge_chart_indicators_v1',
+      'tradeforge_chartink_prompts_v2',
+      'tradeforge_custom_universe_v1',
+      PAGE_STATE_STORAGE_KEY,
     ];
     [...Object.values(STORAGE_KEYS), ...extraKeys].forEach((k) => localStorage.removeItem(k));
     window.location.reload();
@@ -2543,6 +2979,19 @@ export function useTradeForgeStore() {
     updateScoreWeights,
     riskDefaults,
     updateRiskDefaults,
+    workspaceDefaults,
+    updateWorkspaceDefaults,
+    resetWorkspaceDefaultsSection,
+    indexSnapshots,
+    indexChanges,
+    lastIndexSyncUtc,
+    isSyncingIndexConstituents,
+    syncLiveIndexConstituents,
+    addConstituentToIndex,
+    removeConstituentFromIndex,
+    applyConstituentListDiff,
+    deleteIndexChangeEvent,
+    resetIndexTracking,
     importCsvCandles,
     customCandlesBySymbol,
     exportWorkspaceBackup,

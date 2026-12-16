@@ -1452,3 +1452,192 @@ export async function fetchLiveMonthlyHistory(
   return result;
 }
 
+/* ================= LIVE NSE NIFTY 50 / 100 / 200 / 500 CONSTITUENTS ================= */
+
+export type TrackedNiftyIndexCode = 'NIFTY_50' | 'NIFTY_100' | 'NIFTY_200' | 'NIFTY_500';
+
+export interface LiveIndexConstituent {
+  symbol: string;
+  companyName: string;
+  sector: string;
+  isin?: string;
+}
+
+export interface LiveIndexConstituentsPayload {
+  indexId: TrackedNiftyIndexCode;
+  source: string;
+  fetchedAtUtc: string;
+  constituents: LiveIndexConstituent[];
+}
+
+const NIFTY_CONSTITUENT_URLS: Record<TrackedNiftyIndexCode, string[]> = {
+  NIFTY_50: [
+    'https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv',
+    'https://archives.nseindia.com/content/indices/ind_nifty50list.csv',
+  ],
+  NIFTY_100: [
+    'https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv',
+    'https://archives.nseindia.com/content/indices/ind_nifty100list.csv',
+  ],
+  NIFTY_200: [
+    'https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv',
+    'https://archives.nseindia.com/content/indices/ind_nifty200list.csv',
+  ],
+  NIFTY_500: [
+    'https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv',
+    'https://archives.nseindia.com/content/indices/ind_nifty500list.csv',
+  ],
+};
+
+const NIFTY_CSV_HEADERS: Record<string, string> = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  Accept: 'text/csv, text/plain, */*',
+  Referer: 'https://www.niftyindices.com/',
+};
+
+const CONSTITUENT_CACHE_TTL_MS = 15 * 60 * 1000;
+const constituentCache = new Map<
+  TrackedNiftyIndexCode,
+  { expiresAt: number; value: LiveIndexConstituentsPayload }
+>();
+
+function parseCsvRow(line: string): string[] {
+  const fields: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      fields.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  fields.push(cur.trim());
+  return fields;
+}
+
+function parseNiftyConstituentCsv(csvText: string): LiveIndexConstituent[] {
+  const lines = csvText
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+
+  const header = parseCsvRow(lines[0]).map((h) => h.toLowerCase());
+  const companyIdx = header.findIndex((h) => h.includes('company'));
+  const industryIdx = header.findIndex((h) => h.includes('industry') || h.includes('sector'));
+  const symbolIdx = header.findIndex((h) => h === 'symbol' || h.includes('symbol'));
+  const seriesIdx = header.findIndex((h) => h.includes('series'));
+  const isinIdx = header.findIndex((h) => h.includes('isin'));
+
+  if (symbolIdx < 0) return [];
+
+  const seen = new Set<string>();
+  const out: LiveIndexConstituent[] = [];
+
+  for (let i = 1; i < lines.length; i += 1) {
+    const cols = parseCsvRow(lines[i]);
+    const rawSym = (cols[symbolIdx] ?? '').trim().toUpperCase();
+    if (!rawSym || !SYMBOL_REGEX.test(rawSym) || seen.has(rawSym)) continue;
+    // Skip dummy/rights entries if series column explicitly marks non-EQ/BE
+    const series = seriesIdx >= 0 ? (cols[seriesIdx] ?? '').trim().toUpperCase() : 'EQ';
+    if (series && series !== 'EQ' && series !== 'BE' && series !== 'BZ') continue;
+    seen.add(rawSym);
+    out.push({
+      symbol: rawSym,
+      companyName: (companyIdx >= 0 ? cols[companyIdx] : '') || rawSym,
+      sector: (industryIdx >= 0 ? cols[industryIdx] : '') || 'NSE Equity',
+      isin: isinIdx >= 0 ? cols[isinIdx] || undefined : undefined,
+    });
+  }
+
+  return out;
+}
+
+export async function fetchLiveNiftyConstituents(
+  indexId: TrackedNiftyIndexCode,
+  bypassCache = false
+): Promise<LiveIndexConstituentsPayload | null> {
+  const now = Date.now();
+  const cached = constituentCache.get(indexId);
+  if (!bypassCache && cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+
+  const urls = NIFTY_CONSTITUENT_URLS[indexId];
+  for (const url of urls) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(url, {
+        headers: NIFTY_CSV_HEADERS,
+        signal: controller.signal,
+      });
+      if (!res.ok) continue;
+      const text = await res.text();
+      const parsed = parseNiftyConstituentCsv(text);
+      if (parsed.length >= 25) {
+        const value: LiveIndexConstituentsPayload = {
+          indexId,
+          source: url.includes('niftyindices.com') ? 'NSE Indices (niftyindices.com)' : 'NSE Archives',
+          fetchedAtUtc: new Date().toISOString(),
+          constituents: parsed,
+        };
+        constituentCache.set(indexId, {
+          expiresAt: now + CONSTITUENT_CACHE_TTL_MS,
+          value,
+        });
+        return value;
+      }
+    } catch {
+      // Try next upstream URL
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return cached?.value ?? null;
+}
+
+export async function fetchAllNiftyConstituents(bypassCache = false): Promise<{
+  fetchedAtUtc: string;
+  indices: Partial<Record<TrackedNiftyIndexCode, LiveIndexConstituentsPayload>>;
+  failedIndices: TrackedNiftyIndexCode[];
+}> {
+  const allIds: TrackedNiftyIndexCode[] = ['NIFTY_50', 'NIFTY_100', 'NIFTY_200', 'NIFTY_500'];
+  const settled = await Promise.all(
+    allIds.map(async (id) => ({
+      id,
+      payload: await fetchLiveNiftyConstituents(id, bypassCache),
+    }))
+  );
+
+  const indices: Partial<Record<TrackedNiftyIndexCode, LiveIndexConstituentsPayload>> = {};
+  const failedIndices: TrackedNiftyIndexCode[] = [];
+  for (const item of settled) {
+    if (item.payload) {
+      indices[item.id] = item.payload;
+    } else {
+      failedIndices.push(item.id);
+    }
+  }
+
+  return {
+    fetchedAtUtc: new Date().toISOString(),
+    indices,
+    failedIndices,
+  };
+}
+
+

@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Activity,
+  ArrowLeftRight,
   BarChart3,
   Bell,
   BookOpen,
@@ -58,6 +59,7 @@ export const SIDEBAR_GROUPS: NavGroup[] = [
     items: [
       { id: 'screener', label: 'Stock Screener', icon: Filter },
       { id: 'chartink-screener', label: 'Chartink Screener', icon: Code2 },
+      { id: 'index-rebalance', label: 'Nifty Index Changes', icon: ArrowLeftRight },
       { id: 'stock-research', label: 'Stock Research', icon: LineChart },
       { id: 'chart-studio', label: 'Chart Studio', icon: BarChart3 },
       { id: 'seasonality', label: 'Seasonality Monthly', icon: CalendarRange },
