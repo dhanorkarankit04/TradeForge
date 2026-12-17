@@ -116,26 +116,34 @@ import { computeMACrossoverStrategy } from '../engine/indicators';
 import { formatCompactNumber, formatINR, formatIST } from '../engine/risk';
 import {
   CHART_CONFIG_UPDATED_EVENT,
+  clearUserDefaultChartConfig,
   deleteChartTemplate,
   getActiveTemplateId,
   getDefaultUserChartConfig,
+  getFactoryDefaultUserChartConfig,
+  hasUserDefaultChartConfig,
   IndicatorPanelPosition,
   loadSavedChartTemplates,
   loadUserChartConfig,
+  loadUserDefaultChartConfig,
   saveChartTemplate,
   SavedChartTemplate,
+  savePreferredDateRangePreset,
   savePreferredHistoryRange,
   saveUserChartConfig,
+  saveUserDefaultChartConfig,
   setActiveTemplateId,
   UserChartConfig,
 } from '../engine/userChartConfig';
 import {
   CandlestickInputKey,
-  CHART_HISTORY_RANGES,
+  CHART_DATE_RANGE_MAP,
+  CHART_DATE_RANGE_PRESETS,
+  ChartDateRangePreset,
   ChartHistoryRange,
+  compareHistoryRangeDepth,
   DEFAULT_HISTORY_RANGE,
   getNextHistoryRange,
-  HISTORY_RANGE_LABELS,
   MACrossoverConfig,
   MovingAverageType,
   TechnicalSnapshot,
@@ -381,6 +389,19 @@ export function LightweightChartPanel({
   const [showMACrossoverPanel, setShowMACrossoverPanel] = useState(false);
   const [showIndicatorsModal, setShowIndicatorsModal] = useState(false);
   const [showConfigPanel, setShowConfigPanel] = useState(false);
+  const [activeDateRangePreset, setActiveDateRangePreset] = useState<ChartDateRangePreset>(
+    initialCfg.defaultRangePreset
+  );
+  const pendingDateRangePresetRef = useRef<ChartDateRangePreset | null>(
+    initialCfg.defaultRangePreset
+  );
+  const lastLocalBroadcastAtRef = useRef<number>(0);
+  const [hasCustomDefault, setHasCustomDefault] = useState<boolean>(() =>
+    hasUserDefaultChartConfig()
+  );
+  const [customDefaultSummary, setCustomDefaultSummary] = useState<UserChartConfig | null>(() =>
+    loadUserDefaultChartConfig(studioMode)
+  );
   const [savedTemplates, setSavedTemplates] = useState<SavedChartTemplate[]>(() =>
     loadSavedChartTemplates()
   );
@@ -705,6 +726,7 @@ export function LightweightChartPanel({
       {
         chartType,
         timeframe,
+        defaultRangePreset: activeDateRangePreset,
         overlays,
         maCrossoverConfig,
         maCrossoverShowLabels,
@@ -724,6 +746,7 @@ export function LightweightChartPanel({
   }, [
     chartType,
     timeframe,
+    activeDateRangePreset,
     overlays,
     maCrossoverConfig,
     maCrossoverShowLabels,
@@ -739,17 +762,112 @@ export function LightweightChartPanel({
     studioMode,
   ]);
 
-  // Listen for live Chart Defaults updates from Settings view
+  const computeLogicalRangeForDatePreset = useCallback(
+    (
+      candles: TechnicalSnapshot['candles'],
+      preset: ChartDateRangePreset,
+      futureMargin: number
+    ): LogicalRange | null => {
+      if (candles.length === 0) return null;
+      if (preset === 'MAX') {
+        return {
+          from: -2 as Logical,
+          to: (candles.length - 1 + futureMargin) as Logical,
+        };
+      }
+      const lastTime = candles[candles.length - 1].time;
+      const IST_OFFSET = 19_800;
+      let cutoffSec: number;
+      if (preset === '1D') {
+        cutoffSec = Math.floor((lastTime + IST_OFFSET) / 86_400) * 86_400 - IST_OFFSET;
+      } else if (preset === 'YTD') {
+        const d = new Date((lastTime + IST_OFFSET) * 1000);
+        cutoffSec = Math.floor(Date.UTC(d.getUTCFullYear(), 0, 1) / 1000) - IST_OFFSET;
+      } else {
+        const days = CHART_DATE_RANGE_MAP[preset].lookbackDays ?? 366;
+        cutoffSec = lastTime - days * 86_400;
+      }
+
+      let startIdx = candles.findIndex((c) => c.time >= cutoffSec);
+      if (startIdx < 0) startIdx = 0;
+      const visibleBars = candles.length - startIdx;
+      if (visibleBars < 8) {
+        startIdx = Math.max(0, candles.length - Math.min(candles.length, 15));
+      }
+      const spanBars = Math.max(1, candles.length - startIdx);
+      const rightPad = Math.min(futureMargin, Math.max(4, Math.round(spanBars * 0.12)));
+      return {
+        from: Math.max(-2, startIdx - 1) as Logical,
+        to: (candles.length - 1 + rightPad) as Logical,
+      };
+    },
+    []
+  );
+
+  // Listen for live Chart Defaults updates from Settings view or other chart instances
   useEffect(() => {
     const onExternalConfigUpdate = (ev: Event) => {
+      if (Date.now() - lastLocalBroadcastAtRef.current < 150) return;
       const detail = (ev as CustomEvent<UserChartConfig>).detail;
       if (!detail) return;
-      setIndicatorPanelPosition(detail.indicatorPanelPosition);
+      setChartType(detail.chartType);
+      setOverlays(detail.overlays);
+      setMaCrossoverConfig(detail.maCrossoverConfig);
+      setMaCrossoverShowLabels(detail.maCrossoverShowLabels);
+      setAutoConfig(detail.autoConfig);
+      setActiveIndicators(detail.activeIndicators);
+      setPatternDirection(detail.patternDirection);
+      setCandleInputs(detail.candleInputs);
+      setChartPatternInputs(detail.chartPatternInputs);
+      setMagnetEnabled(detail.magnetEnabled);
+      setShowDrawingRail(detail.showDrawingRail);
       setShowDrawingsDrawer(detail.showDrawingsDrawer);
+      setIndicatorPanelPosition(detail.indicatorPanelPosition);
+      setActiveDateRangePreset(detail.defaultRangePreset);
+      setHasCustomDefault(hasUserDefaultChartConfig());
+      setCustomDefaultSummary(loadUserDefaultChartConfig(studioMode));
+
+      const spec = CHART_DATE_RANGE_MAP[detail.defaultRangePreset];
+      pendingDateRangePresetRef.current = detail.defaultRangePreset;
+      pendingFitAfterRangeClickRef.current = true;
+      if (detail.timeframe !== timeframe) {
+        onChangeTimeframe(detail.timeframe);
+      } else if (
+        spec &&
+        onChangeHistoryRange &&
+        compareHistoryRangeDepth(timeframe, historyRangeRef.current, spec.historyRange) < 0
+      ) {
+        onChangeHistoryRange(spec.historyRange);
+      } else if (chartHandlesRef.current && candlesRef.current.length > 0) {
+        const h = chartHandlesRef.current;
+        const margin = Math.max(18, showAutoForecast ? forecastHorizon + 8 : 20);
+        const target = computeLogicalRangeForDatePreset(
+          candlesRef.current,
+          detail.defaultRangePreset,
+          margin
+        );
+        if (target) {
+          h.mainChart.timeScale().setVisibleLogicalRange(target);
+          h.subPaneHandles.forEach((pane) => {
+            pane.chart.timeScale().setVisibleLogicalRange(target);
+          });
+          savedVisibleRangeRef.current = { key: h.chartKey, range: target };
+          pendingDateRangePresetRef.current = null;
+          pendingFitAfterRangeClickRef.current = false;
+        }
+      }
     };
     window.addEventListener(CHART_CONFIG_UPDATED_EVENT, onExternalConfigUpdate);
     return () => window.removeEventListener(CHART_CONFIG_UPDATED_EVENT, onExternalConfigUpdate);
-  }, []);
+  }, [
+    studioMode,
+    timeframe,
+    onChangeTimeframe,
+    onChangeHistoryRange,
+    showAutoForecast,
+    forecastHorizon,
+    computeLogicalRangeForDatePreset,
+  ]);
 
   const handleShiftIndicatorPosition = useCallback((nextPos: IndicatorPanelPosition) => {
     setIndicatorPanelPosition(nextPos);
@@ -763,11 +881,62 @@ export function LightweightChartPanel({
     }, 2600);
   }, []);
 
+  const handleSelectDateRangePreset = useCallback(
+    (preset: ChartDateRangePreset) => {
+      const spec = CHART_DATE_RANGE_MAP[preset];
+      setActiveDateRangePreset(preset);
+      savePreferredDateRangePreset(preset);
+      pendingDateRangePresetRef.current = preset;
+      pendingFitAfterRangeClickRef.current = true;
+
+      if (spec.timeframe !== timeframe) {
+        savePreferredHistoryRange(spec.timeframe, spec.historyRange);
+        onChangeTimeframe(spec.timeframe);
+        return;
+      }
+
+      const needsDeeperHistory =
+        compareHistoryRangeDepth(timeframe, effectiveHistoryRange, spec.historyRange) < 0;
+      if (needsDeeperHistory && onChangeHistoryRange) {
+        savePreferredHistoryRange(timeframe, spec.historyRange);
+        onChangeHistoryRange(spec.historyRange);
+        return;
+      }
+
+      // Current candles already cover the requested range — zoom immediately
+      const h = chartHandlesRef.current;
+      const candles = candlesRef.current;
+      if (h && candles.length > 0) {
+        const margin = Math.max(18, showAutoForecast ? forecastHorizon + 8 : 20);
+        const target = computeLogicalRangeForDatePreset(candles, preset, margin);
+        if (target) {
+          h.mainChart.timeScale().setVisibleLogicalRange(target);
+          h.subPaneHandles.forEach((pane) => {
+            pane.chart.timeScale().setVisibleLogicalRange(target);
+          });
+          savedVisibleRangeRef.current = { key: h.chartKey, range: target };
+          pendingDateRangePresetRef.current = null;
+          pendingFitAfterRangeClickRef.current = false;
+        }
+      }
+    },
+    [
+      timeframe,
+      effectiveHistoryRange,
+      onChangeTimeframe,
+      onChangeHistoryRange,
+      showAutoForecast,
+      forecastHorizon,
+      computeLogicalRangeForDatePreset,
+    ]
+  );
+
   const buildCurrentUserConfig = useCallback((): UserChartConfig => {
     const existing = loadUserChartConfig(studioMode);
     return {
       chartType,
       timeframe,
+      defaultRangePreset: activeDateRangePreset,
       preferredRangeByTimeframe: {
         ...existing.preferredRangeByTimeframe,
         [timeframe]: effectiveHistoryRange,
@@ -789,6 +958,7 @@ export function LightweightChartPanel({
     studioMode,
     chartType,
     timeframe,
+    activeDateRangePreset,
     effectiveHistoryRange,
     overlays,
     maCrossoverConfig,
@@ -804,16 +974,20 @@ export function LightweightChartPanel({
     indicatorPanelPosition,
   ]);
 
-  const handleSaveCurrentConfigNow = useCallback(() => {
+  const handleSetAsDefault = useCallback(() => {
     const cfg = buildCurrentUserConfig();
-    saveUserChartConfig(cfg, studioMode, true);
-    flashConfigNotice('Config saved — auto-applies to every stock');
+    lastLocalBroadcastAtRef.current = Date.now();
+    const saved = saveUserDefaultChartConfig(cfg, studioMode, true);
+    setHasCustomDefault(true);
+    setCustomDefaultSummary(saved);
+    flashConfigNotice('Saved as My Default');
   }, [buildCurrentUserConfig, studioMode, flashConfigNotice]);
 
   const handleSaveNewTemplate = useCallback(
     (e?: React.FormEvent) => {
       if (e) e.preventDefault();
       const cfg = buildCurrentUserConfig();
+      lastLocalBroadcastAtRef.current = Date.now();
       saveUserChartConfig(cfg, studioMode, true);
       const { templates, saved } = saveChartTemplate(newTemplateName, cfg);
       setSavedTemplates(templates);
@@ -827,6 +1001,7 @@ export function LightweightChartPanel({
   const handleOverwriteTemplate = useCallback(
     (tpl: SavedChartTemplate) => {
       const cfg = buildCurrentUserConfig();
+      lastLocalBroadcastAtRef.current = Date.now();
       saveUserChartConfig(cfg, studioMode, true);
       const { templates } = saveChartTemplate(tpl.name, cfg, tpl.id);
       setSavedTemplates(templates);
@@ -851,6 +1026,7 @@ export function LightweightChartPanel({
       setShowDrawingRail(cfg.showDrawingRail);
       setShowDrawingsDrawer(cfg.showDrawingsDrawer);
       setIndicatorPanelPosition(cfg.indicatorPanelPosition);
+      setActiveDateRangePreset(cfg.defaultRangePreset);
 
       // Recompute frozen Auto drawings immediately using the newly applied Auto settings
       const candles = candlesRef.current;
@@ -873,18 +1049,42 @@ export function LightweightChartPanel({
         });
       }
 
+      lastLocalBroadcastAtRef.current = Date.now();
       saveUserChartConfig(cfg, studioMode, true);
       setActiveTemplateId(templateId);
       setActiveTemplateIdState(templateId);
 
+      const presetSpec = CHART_DATE_RANGE_MAP[cfg.defaultRangePreset];
+      const targetRange =
+        cfg.preferredRangeByTimeframe?.[cfg.timeframe] ??
+        (presetSpec.timeframe === cfg.timeframe
+          ? presetSpec.historyRange
+          : DEFAULT_HISTORY_RANGE[cfg.timeframe]);
+
+      pendingDateRangePresetRef.current = cfg.defaultRangePreset;
+      pendingFitAfterRangeClickRef.current = true;
+      savePreferredHistoryRange(cfg.timeframe, targetRange);
+
       if (cfg.timeframe !== timeframe) {
         onChangeTimeframe(cfg.timeframe);
-      }
-      const savedRange = cfg.preferredRangeByTimeframe?.[cfg.timeframe];
-      if (savedRange && onChangeHistoryRange && savedRange !== effectiveHistoryRange) {
-        savePreferredHistoryRange(cfg.timeframe, savedRange);
-        pendingFitAfterRangeClickRef.current = true;
-        onChangeHistoryRange(savedRange);
+      } else if (
+        onChangeHistoryRange &&
+        compareHistoryRangeDepth(cfg.timeframe, effectiveHistoryRange, targetRange) < 0
+      ) {
+        onChangeHistoryRange(targetRange);
+      } else if (chartHandlesRef.current && candles.length > 0) {
+        const h = chartHandlesRef.current;
+        const margin = Math.max(18, showAutoForecast ? forecastHorizon + 8 : 20);
+        const target = computeLogicalRangeForDatePreset(candles, cfg.defaultRangePreset, margin);
+        if (target) {
+          h.mainChart.timeScale().setVisibleLogicalRange(target);
+          h.subPaneHandles.forEach((pane) => {
+            pane.chart.timeScale().setVisibleLogicalRange(target);
+          });
+          savedVisibleRangeRef.current = { key: h.chartKey, range: target };
+          pendingDateRangePresetRef.current = null;
+          pendingFitAfterRangeClickRef.current = false;
+        }
       }
       flashConfigNotice(`Applied "${label}"`);
     },
@@ -895,6 +1095,9 @@ export function LightweightChartPanel({
       studioMode,
       onChangeTimeframe,
       onChangeHistoryRange,
+      showAutoForecast,
+      forecastHorizon,
+      computeLogicalRangeForDatePreset,
       flashConfigNotice,
     ]
   );
@@ -905,9 +1108,18 @@ export function LightweightChartPanel({
     setActiveTemplateIdState((cur) => (cur === id ? null : cur));
   }, []);
 
-  const handleResetUserConfig = useCallback(() => {
-    const def = getDefaultUserChartConfig(studioMode);
-    handleApplyConfig(def, null, 'Default Config');
+  const handleApplyMyDefault = useCallback(() => {
+    const custom = loadUserDefaultChartConfig(studioMode);
+    const target = custom ?? getDefaultUserChartConfig(studioMode);
+    handleApplyConfig(target, null, custom ? 'My Default' : 'Default Config');
+  }, [studioMode, handleApplyConfig]);
+
+  const handleFactoryReset = useCallback(() => {
+    lastLocalBroadcastAtRef.current = Date.now();
+    const factory = clearUserDefaultChartConfig(studioMode, true);
+    setHasCustomDefault(false);
+    setCustomDefaultSummary(null);
+    handleApplyConfig(factory, null, 'Factory Default');
   }, [studioMode, handleApplyConfig]);
 
   const activeTemplateName = useMemo(
@@ -2236,31 +2448,55 @@ export function LightweightChartPanel({
     };
 
     const defaultFutureMargin = Math.max(18, showAutoForecast ? forecastHorizon + 8 : 20);
-    const fitCandlesAndFuture = () => {
+    const fitCandlesAndFuture = (presetOverride?: ChartDateRangePreset | null) => {
       if (displayCandles.length > 0) {
-        h.mainChart.timeScale().setVisibleLogicalRange({
-          from: -2 as Logical,
-          to: (displayCandles.length - 1 + defaultFutureMargin) as Logical,
-        });
+        const presetRange = presetOverride
+          ? computeLogicalRangeForDatePreset(displayCandles, presetOverride, defaultFutureMargin)
+          : null;
+        h.mainChart.timeScale().setVisibleLogicalRange(
+          presetRange ?? {
+            from: -2 as Logical,
+            to: (displayCandles.length - 1 + defaultFutureMargin) as Logical,
+          }
+        );
       } else {
         h.mainChart.timeScale().fitContent();
       }
     };
 
+    const pendingPreset = pendingDateRangePresetRef.current;
+    const pendingPresetSpec = pendingPreset ? CHART_DATE_RANGE_MAP[pendingPreset] : null;
+    const pendingSatisfied =
+      !pendingPresetSpec ||
+      (pendingPresetSpec.timeframe === timeframe &&
+        compareHistoryRangeDepth(timeframe, effectiveHistoryRange, pendingPresetSpec.historyRange) >= 0);
+
     if (!h.hasInitialData) {
       h.hasInitialData = true;
-      if (priorRange && !pendingFitAfterRangeClickRef.current) {
+      if (priorRange && !pendingFitAfterRangeClickRef.current && !pendingPreset) {
         h.mainChart.timeScale().setVisibleLogicalRange(priorRange);
         syncSubPaneRanges(priorRange);
       } else {
-        pendingFitAfterRangeClickRef.current = false;
-        fitCandlesAndFuture();
+        fitCandlesAndFuture(pendingPreset);
+        if (pendingSatisfied) {
+          pendingDateRangePresetRef.current = null;
+          pendingFitAfterRangeClickRef.current = false;
+        }
         const fitted = h.mainChart.timeScale().getVisibleLogicalRange();
-        if (fitted) syncSubPaneRanges(fitted);
+        if (fitted) {
+          savedVisibleRangeRef.current = { key: h.chartKey, range: fitted };
+          syncSubPaneRanges(fitted);
+        }
       }
-    } else if (pendingFitAfterRangeClickRef.current && historySpanChanged) {
-      pendingFitAfterRangeClickRef.current = false;
-      fitCandlesAndFuture();
+    } else if (
+      (pendingFitAfterRangeClickRef.current || pendingPreset !== null) &&
+      (historySpanChanged || pendingSatisfied)
+    ) {
+      fitCandlesAndFuture(pendingPreset);
+      if (pendingSatisfied) {
+        pendingDateRangePresetRef.current = null;
+        pendingFitAfterRangeClickRef.current = false;
+      }
       const fitted = h.mainChart.timeScale().getVisibleLogicalRange();
       if (fitted) {
         savedVisibleRangeRef.current = { key: h.chartKey, range: fitted };
@@ -5616,14 +5852,18 @@ export function LightweightChartPanel({
         </div>
       </div>
 
-      {/* Collapsible User Chart Config & Saved Presets Panel */}
+      {/* Collapsible User Chart Config, Default Settings & Saved Presets Panel */}
       {showConfigPanel && (
         <div className="px-4 py-3 border-b border-line bg-surface-secondary/50 space-y-3 text-xs shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-ink">Saved User Chart Config</span>
+              <span className="font-semibold text-ink">Default Chart Settings &amp; Presets</span>
               <span className="text-[11px] text-success font-medium">
-                Auto-saved · stays applied whenever you switch stocks
+                {hasCustomDefault && customDefaultSummary
+                  ? `My Default: ${customDefaultSummary.defaultRangePreset} · ${customDefaultSummary.timeframe} · ${
+                      customDefaultSummary.chartType === 'line' ? 'Line' : 'Candles'
+                    } · ${customDefaultSummary.activeIndicators.length} ind`
+                  : 'Auto-saved · stays applied across all charts'}
               </span>
               {configSavedNotice && (
                 <span className="font-mono text-[11px] text-primary font-semibold">
@@ -5632,27 +5872,39 @@ export function LightweightChartPanel({
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
               <button
                 type="button"
-                onClick={handleSaveCurrentConfigNow}
-                className="px-2.5 py-1 rounded-md bg-primary text-white font-semibold hover:opacity-95 flex items-center gap-1 cursor-pointer"
+                onClick={handleSetAsDefault}
+                title="Save current chart style, date range, timeframe, MA crossover, indicators, overlays & auto structures as your Default Chart Setting"
+                className="px-2.5 py-1 rounded-md bg-primary text-white font-semibold hover:opacity-95 flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Save className="h-3 w-3" />
-                <span>Save Current Setup</span>
+                <span>Set as Default</span>
               </button>
               <button
                 type="button"
-                onClick={handleResetUserConfig}
-                className="text-ink-muted hover:text-danger-ink cursor-pointer"
+                onClick={handleApplyMyDefault}
+                title="Restore your saved Default Chart Settings onto this chart"
+                className="px-2.5 py-1 rounded-md border border-primary/50 bg-primary-soft text-primary font-semibold hover:bg-primary hover:text-white transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                Reset Defaults
+                <BookmarkCheck className="h-3 w-3" />
+                <span>Apply My Default</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleFactoryReset}
+                title="Reset chart settings back to factory defaults"
+                className="px-2 py-1 rounded-md border border-line bg-surface text-ink-muted hover:text-danger-ink hover:border-danger/50 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Factory Reset</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowConfigPanel(false)}
                 aria-label="Close saved config panel"
-                className="text-ink-muted hover:text-ink cursor-pointer"
+                className="text-ink-muted hover:text-ink cursor-pointer ml-1"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -5679,9 +5931,9 @@ export function LightweightChartPanel({
               </button>
             </form>
             <span className="text-[11px] text-ink-muted">
-              Includes: {activeIndicators.length} indicators · MA Cross ({maCrossoverConfig.fastLength}/
-              {maCrossoverConfig.slowLength} {maCrossoverConfig.maType}) · Auto S/R &amp; Channels (
-              {activeAutoCount}) · Patterns · {timeframe}
+              Includes: {chartType === 'line' ? 'Line' : 'Candles'} · {activeDateRangePreset} ({timeframe}) ·{' '}
+              {activeIndicators.length} indicators · MA Cross ({maCrossoverConfig.fastLength}/
+              {maCrossoverConfig.slowLength} {maCrossoverConfig.maType}) · Auto ({activeAutoCount}) · Patterns
             </span>
           </div>
 
@@ -5707,7 +5959,8 @@ export function LightweightChartPanel({
                       {tpl.name}
                     </button>
                     <span className="text-[10.5px] font-mono text-ink-muted">
-                      ({tpl.config.timeframe} · {tpl.config.activeIndicators.length} ind)
+                      ({tpl.config.defaultRangePreset ?? '1Y'} · {tpl.config.timeframe} ·{' '}
+                      {tpl.config.activeIndicators.length} ind)
                     </span>
                     <button
                       type="button"
@@ -7937,44 +8190,40 @@ export function LightweightChartPanel({
         )}
       </div>
 
-      {/* TradingView-Style Slim Bottom Bar: History Range Tabs, Seasonality Shortcut, Live IST Clock & Countdown */}
+      {/* TradingView-Style Slim Bottom Bar: Full 1D·1W·1M·6M·YTD·1Y·5Y·10Y·MAX Date-Range Strip, Seasonality, Clock */}
       <div className="px-3 py-1 border-t border-line bg-surface flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
         <div className="flex flex-wrap items-center gap-1">
-          {onChangeHistoryRange && (
-            <div
-              title="History range loaded (also auto-expands when you zoom out or scroll left)"
-              className="inline-flex items-center gap-0.5"
-            >
-              {CHART_HISTORY_RANGES[timeframe].map((r) => (
+          <div
+            role="group"
+            aria-label="Chart date range presets"
+            title="Select date range (automatically adjusts candle timeframe and loads deeper history)"
+            className="inline-flex flex-wrap items-center gap-0.5"
+          >
+            {CHART_DATE_RANGE_PRESETS.map((spec) => {
+              const isSelected = activeDateRangePreset === spec.id;
+              return (
                 <button
-                  key={r}
+                  key={spec.id}
                   type="button"
                   disabled={isLoadingMoreHistory}
-                  onClick={() => {
-                    if (r === effectiveHistoryRange) {
-                      handleFitContent();
-                      return;
-                    }
-                    savePreferredHistoryRange(timeframe, r);
-                    pendingFitAfterRangeClickRef.current = true;
-                    onChangeHistoryRange(r);
-                  }}
+                  title={spec.tooltip}
+                  onClick={() => handleSelectDateRangePreset(spec.id)}
                   className={`h-6 px-2 font-mono font-medium rounded transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
-                    effectiveHistoryRange === r
+                    isSelected
                       ? 'bg-primary-soft text-primary font-semibold'
                       : 'text-ink-muted hover:text-ink hover:bg-surface-secondary'
                   }`}
                 >
-                  {HISTORY_RANGE_LABELS[r]}
+                  {spec.label}
                 </button>
-              ))}
-              {isLoadingMoreHistory && (
-                <span className="px-1 text-primary flex items-center" title="Loading more history...">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                </span>
-              )}
-            </div>
-          )}
+              );
+            })}
+            {isLoadingMoreHistory && (
+              <span className="px-1 text-primary flex items-center" title="Loading historical candles...">
+                <Loader2 className="h-3 w-3 animate-spin" />
+              </span>
+            )}
+          </div>
 
           {onOpenSeasonality && (
             <>

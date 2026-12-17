@@ -1,7 +1,10 @@
 import {
   CandlestickInputKey,
+  CHART_DATE_RANGE_MAP,
+  ChartDateRangePreset,
   ChartHistoryRange,
   DEFAULT_HISTORY_RANGE,
+  isValidChartDateRangePreset,
   MACrossoverConfig,
   MovingAverageType,
   Timeframe,
@@ -28,6 +31,7 @@ export interface ChartOverlayToggles {
 export interface UserChartConfig {
   chartType: 'candlestick' | 'line';
   timeframe: Timeframe;
+  defaultRangePreset: ChartDateRangePreset;
   preferredRangeByTimeframe: Partial<Record<Timeframe, ChartHistoryRange>>;
   overlays: ChartOverlayToggles;
   maCrossoverConfig: MACrossoverConfig;
@@ -51,6 +55,7 @@ export interface SavedChartTemplate {
 }
 
 export const USER_CHART_CONFIG_KEY = 'tradeforge_user_chart_config_v1';
+export const USER_CHART_DEFAULT_KEY = 'tradeforge_user_chart_default_v1';
 export const USER_CHART_TEMPLATES_KEY = 'tradeforge_user_chart_templates_v1';
 export const USER_ACTIVE_TEMPLATE_KEY = 'tradeforge_user_active_template_v1';
 export const CHART_CONFIG_UPDATED_EVENT = 'tradeforge:chart-config-updated';
@@ -92,10 +97,11 @@ export const DEFAULT_USER_CHART_PATTERN_INPUTS: Record<string, boolean> = {
   'Falling Wedge': true,
 };
 
-export function getDefaultUserChartConfig(studioMode = false): UserChartConfig {
+export function getFactoryDefaultUserChartConfig(studioMode = false): UserChartConfig {
   return {
     chartType: 'candlestick',
     timeframe: '1D',
+    defaultRangePreset: '1Y',
     preferredRangeByTimeframe: {},
     overlays: {
       maCrossover: true,
@@ -125,6 +131,10 @@ export function getDefaultUserChartConfig(studioMode = false): UserChartConfig {
     showDrawingsDrawer: studioMode,
     indicatorPanelPosition: 'right',
   };
+}
+
+export function getDefaultUserChartConfig(studioMode = false): UserChartConfig {
+  return loadUserDefaultChartConfig(studioMode) ?? getFactoryDefaultUserChartConfig(studioMode);
 }
 
 function safeParseJson<T>(key: string): Partial<T> | null {
@@ -224,9 +234,16 @@ export function loadUserChartConfig(studioMode = false): UserChartConfig {
       ? stored.patternDirection
       : defaults.patternDirection;
 
+  const defaultRangePreset: ChartDateRangePreset = isValidChartDateRangePreset(
+    stored.defaultRangePreset
+  )
+    ? stored.defaultRangePreset
+    : defaults.defaultRangePreset;
+
   return {
     chartType: stored.chartType === 'line' ? 'line' : 'candlestick',
     timeframe: tf,
+    defaultRangePreset,
     preferredRangeByTimeframe: {
       ...(stored.preferredRangeByTimeframe ?? {}),
     },
@@ -369,6 +386,177 @@ export function savePreferredHistoryRange(timeframe: Timeframe, range: ChartHist
     false,
     false
   );
+}
+
+export function getPreferredDateRangePreset(): ChartDateRangePreset {
+  return loadUserChartConfig(false).defaultRangePreset;
+}
+
+export function savePreferredDateRangePreset(preset: ChartDateRangePreset) {
+  const spec = CHART_DATE_RANGE_MAP[preset];
+  saveUserChartConfig(
+    {
+      defaultRangePreset: preset,
+      preferredRangeByTimeframe: {
+        [spec.timeframe]: spec.historyRange,
+      },
+    },
+    false,
+    false
+  );
+}
+
+function hydrateStoredConfig(
+  stored: Partial<UserChartConfig>,
+  fallback: UserChartConfig
+): UserChartConfig {
+  const tf = VALID_TIMEFRAMES.includes(stored.timeframe as Timeframe)
+    ? (stored.timeframe as Timeframe)
+    : fallback.timeframe;
+  const maType = VALID_MA_TYPES.includes(stored.maCrossoverConfig?.maType as MovingAverageType)
+    ? (stored.maCrossoverConfig!.maType as MovingAverageType)
+    : fallback.maCrossoverConfig.maType;
+  const lookback =
+    stored.autoConfig?.lookback === 60 ||
+    stored.autoConfig?.lookback === 120 ||
+    stored.autoConfig?.lookback === 200
+      ? stored.autoConfig.lookback
+      : fallback.autoConfig.lookback;
+  const patternDir: PatternDirectionFilter =
+    stored.patternDirection === 'bullish' ||
+    stored.patternDirection === 'bearish' ||
+    stored.patternDirection === 'all'
+      ? stored.patternDirection
+      : fallback.patternDirection;
+  const defaultRangePreset: ChartDateRangePreset = isValidChartDateRangePreset(
+    stored.defaultRangePreset
+  )
+    ? stored.defaultRangePreset
+    : fallback.defaultRangePreset;
+
+  return {
+    chartType: stored.chartType === 'line' ? 'line' : 'candlestick',
+    timeframe: tf,
+    defaultRangePreset,
+    preferredRangeByTimeframe: {
+      ...(stored.preferredRangeByTimeframe ?? {}),
+    },
+    overlays: {
+      maCrossover:
+        typeof stored.overlays?.maCrossover === 'boolean'
+          ? stored.overlays.maCrossover
+          : fallback.overlays.maCrossover,
+      candlestickPatterns:
+        typeof stored.overlays?.candlestickPatterns === 'boolean'
+          ? stored.overlays.candlestickPatterns
+          : fallback.overlays.candlestickPatterns,
+      chartPatterns:
+        typeof stored.overlays?.chartPatterns === 'boolean'
+          ? stored.overlays.chartPatterns
+          : fallback.overlays.chartPatterns,
+      tradePlanLines:
+        typeof stored.overlays?.tradePlanLines === 'boolean'
+          ? stored.overlays.tradePlanLines
+          : fallback.overlays.tradePlanLines,
+    },
+    maCrossoverConfig: {
+      fastLength:
+        typeof stored.maCrossoverConfig?.fastLength === 'number' &&
+        stored.maCrossoverConfig.fastLength >= 1
+          ? Math.floor(stored.maCrossoverConfig.fastLength)
+          : fallback.maCrossoverConfig.fastLength,
+      slowLength:
+        typeof stored.maCrossoverConfig?.slowLength === 'number' &&
+        stored.maCrossoverConfig.slowLength >= 1
+          ? Math.floor(stored.maCrossoverConfig.slowLength)
+          : fallback.maCrossoverConfig.slowLength,
+      maType,
+    },
+    maCrossoverShowLabels:
+      typeof stored.maCrossoverShowLabels === 'boolean'
+        ? stored.maCrossoverShowLabels
+        : fallback.maCrossoverShowLabels,
+    autoConfig: {
+      autoSR:
+        typeof stored.autoConfig?.autoSR === 'boolean'
+          ? stored.autoConfig.autoSR
+          : fallback.autoConfig.autoSR,
+      autoChannel:
+        typeof stored.autoConfig?.autoChannel === 'boolean'
+          ? stored.autoConfig.autoChannel
+          : fallback.autoConfig.autoChannel,
+      autoTrendlines:
+        typeof stored.autoConfig?.autoTrendlines === 'boolean'
+          ? stored.autoConfig.autoTrendlines
+          : fallback.autoConfig.autoTrendlines,
+      autoFib:
+        typeof stored.autoConfig?.autoFib === 'boolean'
+          ? stored.autoConfig.autoFib
+          : fallback.autoConfig.autoFib,
+      lookback,
+    },
+    activeIndicators: sanitizeIndicators(stored.activeIndicators, fallback.activeIndicators),
+    patternDirection: patternDir,
+    candleInputs: {
+      ...DEFAULT_USER_CANDLE_INPUTS,
+      ...(stored.candleInputs ?? {}),
+    },
+    chartPatternInputs: {
+      ...DEFAULT_USER_CHART_PATTERN_INPUTS,
+      ...(stored.chartPatternInputs ?? {}),
+    },
+    magnetEnabled:
+      typeof stored.magnetEnabled === 'boolean' ? stored.magnetEnabled : fallback.magnetEnabled,
+    showDrawingRail:
+      typeof stored.showDrawingRail === 'boolean'
+        ? stored.showDrawingRail
+        : fallback.showDrawingRail,
+    showDrawingsDrawer:
+      typeof stored.showDrawingsDrawer === 'boolean'
+        ? stored.showDrawingsDrawer
+        : fallback.showDrawingsDrawer,
+    indicatorPanelPosition:
+      stored.indicatorPanelPosition === 'left' ? 'left' : 'right',
+  };
+}
+
+export function loadUserDefaultChartConfig(studioMode = false): UserChartConfig | null {
+  const stored = safeParseJson<UserChartConfig>(USER_CHART_DEFAULT_KEY);
+  if (!stored) return null;
+  return hydrateStoredConfig(stored, getFactoryDefaultUserChartConfig(studioMode));
+}
+
+export function hasUserDefaultChartConfig(): boolean {
+  try {
+    return Boolean(localStorage.getItem(USER_CHART_DEFAULT_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export function saveUserDefaultChartConfig(
+  cfg: UserChartConfig,
+  studioMode = false,
+  broadcast = true
+): UserChartConfig {
+  const hydrated = hydrateStoredConfig(cfg, getFactoryDefaultUserChartConfig(studioMode));
+  try {
+    localStorage.setItem(USER_CHART_DEFAULT_KEY, JSON.stringify(hydrated));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return saveUserChartConfig(hydrated, studioMode, broadcast);
+}
+
+export function clearUserDefaultChartConfig(studioMode = false, broadcast = true): UserChartConfig {
+  try {
+    localStorage.removeItem(USER_CHART_DEFAULT_KEY);
+  } catch {
+    // Ignore
+  }
+  setActiveTemplateId(null);
+  const factory = getFactoryDefaultUserChartConfig(studioMode);
+  return saveUserChartConfig(factory, studioMode, broadcast);
 }
 
 export function loadSavedChartTemplates(): SavedChartTemplate[] {

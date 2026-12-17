@@ -63,6 +63,114 @@ export function compareHistoryRangeDepth(
   return list.indexOf(a) - list.indexOf(b);
 }
 
+export type ChartDateRangePreset =
+  | '1D'
+  | '1W'
+  | '1M'
+  | '6M'
+  | 'YTD'
+  | '1Y'
+  | '5Y'
+  | '10Y'
+  | 'MAX';
+
+export interface ChartDateRangeSpec {
+  id: ChartDateRangePreset;
+  label: string;
+  tooltip: string;
+  timeframe: Timeframe;
+  historyRange: ChartHistoryRange;
+  lookbackDays: number | null;
+}
+
+export const CHART_DATE_RANGE_PRESETS: ChartDateRangeSpec[] = [
+  {
+    id: '1D',
+    label: '1D',
+    tooltip: '1 Day (5m intraday)',
+    timeframe: '5m',
+    historyRange: '1d',
+    lookbackDays: 1,
+  },
+  {
+    id: '1W',
+    label: '1W',
+    tooltip: '1 Week (15m intraday)',
+    timeframe: '15m',
+    historyRange: '5d',
+    lookbackDays: 7,
+  },
+  {
+    id: '1M',
+    label: '1M',
+    tooltip: '1 Month (1H candles)',
+    timeframe: '1H',
+    historyRange: '1mo',
+    lookbackDays: 31,
+  },
+  {
+    id: '6M',
+    label: '6M',
+    tooltip: '6 Months (Daily candles)',
+    timeframe: '1D',
+    historyRange: '1y',
+    lookbackDays: 184,
+  },
+  {
+    id: 'YTD',
+    label: 'YTD',
+    tooltip: 'Year to Date (Daily candles)',
+    timeframe: '1D',
+    historyRange: '1y',
+    lookbackDays: null,
+  },
+  {
+    id: '1Y',
+    label: '1Y',
+    tooltip: '1 Year (Daily candles)',
+    timeframe: '1D',
+    historyRange: '1y',
+    lookbackDays: 366,
+  },
+  {
+    id: '5Y',
+    label: '5Y',
+    tooltip: '5 Years (Daily candles)',
+    timeframe: '1D',
+    historyRange: '5y',
+    lookbackDays: 365 * 5 + 2,
+  },
+  {
+    id: '10Y',
+    label: '10Y',
+    tooltip: '10 Years (Weekly candles)',
+    timeframe: '1W',
+    historyRange: '10y',
+    lookbackDays: 365 * 10 + 3,
+  },
+  {
+    id: 'MAX',
+    label: 'MAX',
+    tooltip: 'All Available History (Weekly candles)',
+    timeframe: '1W',
+    historyRange: 'max',
+    lookbackDays: null,
+  },
+];
+
+export const CHART_DATE_RANGE_MAP: Record<ChartDateRangePreset, ChartDateRangeSpec> =
+  CHART_DATE_RANGE_PRESETS.reduce(
+    (acc, spec) => {
+      acc[spec.id] = spec;
+      return acc;
+    },
+    {} as Record<ChartDateRangePreset, ChartDateRangeSpec>
+  );
+
+export function isValidChartDateRangePreset(val: unknown): val is ChartDateRangePreset {
+  return typeof val === 'string' && val in CHART_DATE_RANGE_MAP;
+}
+
 export type ExchangeId = 'NSE' | 'BSE';
 export type RefreshIntervalSec = 3 | 5 | 10 | 30;
 

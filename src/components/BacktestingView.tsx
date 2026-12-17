@@ -5,6 +5,8 @@ import {
   createChart,
   CrosshairMode,
   HistogramSeries,
+  IChartApi,
+  Logical,
   TickMarkType,
   Time,
   UTCTimestamp,
@@ -19,8 +21,16 @@ import {
 } from 'lucide-react';
 import { loadPageState, savePageState } from '../engine/pageState';
 import { formatINR, formatIST } from '../engine/risk';
+import { getPreferredDateRangePreset } from '../engine/userChartConfig';
 import { TradeForgeStore } from '../store/useTradeForgeStore';
-import { BacktestConfig, BacktestResult, UniverseId } from '../types/tradeforge';
+import {
+  BacktestConfig,
+  BacktestResult,
+  CHART_DATE_RANGE_MAP,
+  CHART_DATE_RANGE_PRESETS,
+  ChartDateRangePreset,
+  UniverseId,
+} from '../types/tradeforge';
 
 interface BacktestingViewProps {
   store: TradeForgeStore;
@@ -627,6 +637,51 @@ function EquityCurveChart({
 }) {
   const eqRef = useRef<HTMLDivElement>(null);
   const ddRef = useRef<HTMLDivElement>(null);
+  const eqChartRef = useRef<IChartApi | null>(null);
+  const ddChartRef = useRef<IChartApi | null>(null);
+  const [selectedRange, setSelectedRange] = useState<ChartDateRangePreset>(() =>
+    getPreferredDateRangePreset()
+  );
+
+  const applyRangeWindow = (preset: ChartDateRangePreset) => {
+    setSelectedRange(preset);
+    const eqChart = eqChartRef.current;
+    const ddChart = ddChartRef.current;
+    const pts = result.equityCurve;
+    if (!eqChart || !ddChart || pts.length === 0) return;
+
+    if (preset === 'MAX') {
+      eqChart.timeScale().fitContent();
+      ddChart.timeScale().fitContent();
+      return;
+    }
+
+    const lastTime = pts[pts.length - 1].time;
+    const IST_OFFSET = 19_800;
+    let cutoffSec: number;
+    if (preset === '1D') {
+      cutoffSec = Math.floor((lastTime + IST_OFFSET) / 86_400) * 86_400 - IST_OFFSET;
+    } else if (preset === 'YTD') {
+      const d = new Date((lastTime + IST_OFFSET) * 1000);
+      cutoffSec = Math.floor(Date.UTC(d.getUTCFullYear(), 0, 1) / 1000) - IST_OFFSET;
+    } else {
+      const days = CHART_DATE_RANGE_MAP[preset].lookbackDays ?? 366;
+      cutoffSec = lastTime - days * 86_400;
+    }
+
+    let startIdx = pts.findIndex((p) => p.time >= cutoffSec);
+    if (startIdx < 0) startIdx = 0;
+    if (pts.length - startIdx < 5) {
+      startIdx = Math.max(0, pts.length - Math.min(pts.length, 10));
+    }
+
+    const logicalRange = {
+      from: Math.max(-1, startIdx - 1) as Logical,
+      to: (pts.length + 1) as Logical,
+    };
+    eqChart.timeScale().setVisibleLogicalRange(logicalRange);
+    ddChart.timeScale().setVisibleLogicalRange(logicalRange);
+  };
 
   useEffect(() => {
     const eqEl = eqRef.current;
@@ -674,7 +729,7 @@ function EquityCurveChart({
       localization: { timeFormatter: formatIstDate },
       grid: { vertLines: { color: gridColor }, horzLines: { color: gridColor } },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor },
+      rightPriceScale: { borderColor, minimumWidth: 72 },
       timeScale: { borderColor, visible: false, tickMarkFormatter: formatIstTick },
     });
 
@@ -703,7 +758,7 @@ function EquityCurveChart({
       localization: { timeFormatter: formatIstDate },
       grid: { vertLines: { color: gridColor }, horzLines: { color: gridColor } },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor },
+      rightPriceScale: { borderColor, minimumWidth: 72 },
       timeScale: { borderColor, visible: true, tickMarkFormatter: formatIstTick },
     });
 
@@ -719,6 +774,10 @@ function EquityCurveChart({
       }))
     );
 
+    eqChartRef.current = eqChart;
+    ddChartRef.current = ddChart;
+
+    // Fit full equity curve cleanly on mount or apply saved range if shorter than total span
     eqChart.timeScale().fitContent();
     ddChart.timeScale().fitContent();
 
@@ -750,10 +809,20 @@ function EquityCurveChart({
 
     return () => {
       ro.disconnect();
+      eqChartRef.current = null;
+      ddChartRef.current = null;
       eqChart.remove();
       ddChart.remove();
     };
   }, [result, resolvedTheme, darkPalette]);
+
+  const spanSummary = useMemo(() => {
+    const pts = result.equityCurve;
+    if (pts.length === 0) return '';
+    const first = new Date(pts[0].time * 1000).toISOString().slice(0, 10);
+    const last = new Date(pts[pts.length - 1].time * 1000).toISOString().slice(0, 10);
+    return `${first} → ${last}`;
+  }, [result.equityCurve]);
 
   return (
     <section className="rounded-xl border border-line bg-surface overflow-hidden">
@@ -774,6 +843,41 @@ function EquityCurveChart({
           Underwater Drawdown (%)
         </div>
         <div ref={ddRef} className="w-full" />
+      </div>
+      {/* Slim Bottom Date-Range Strip matching all TradeForge charts */}
+      <div className="px-3 py-1 border-t border-line bg-surface flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div
+          role="group"
+          aria-label="Backtest equity curve date range presets"
+          className="inline-flex flex-wrap items-center gap-0.5"
+        >
+          {CHART_DATE_RANGE_PRESETS.map((spec) => (
+            <button
+              key={spec.id}
+              type="button"
+              title={`Zoom equity curve to ${spec.label}`}
+              onClick={() => applyRangeWindow(spec.id)}
+              className={`h-6 px-2 font-mono font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                selectedRange === spec.id
+                  ? 'bg-primary-soft text-primary font-semibold'
+                  : 'text-ink-muted hover:text-ink hover:bg-surface-secondary'
+              }`}
+            >
+              {spec.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 font-mono tabular-nums text-[11px] text-ink-muted">
+          {spanSummary && <span>{spanSummary}</span>}
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => applyRangeWindow('MAX')}
+            className="font-sans font-semibold text-ink-muted hover:text-primary cursor-pointer"
+          >
+            auto
+          </button>
+        </div>
       </div>
     </section>
   );

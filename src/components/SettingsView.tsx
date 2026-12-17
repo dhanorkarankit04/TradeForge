@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  BookmarkCheck,
   CandlestickChart,
   Check,
   Code2,
@@ -35,17 +36,24 @@ import { loadPageState, savePageState } from '../engine/pageState';
 import { DEFAULT_RISK_SETTINGS, formatINR, formatIST } from '../engine/risk';
 import { computeStockScore, DEFAULT_SCORE_WEIGHTS } from '../engine/strategies';
 import {
+  clearUserDefaultChartConfig,
   deleteChartTemplate,
   getDefaultUserChartConfig,
+  hasUserDefaultChartConfig,
   loadSavedChartTemplates,
   loadUserChartConfig,
+  loadUserDefaultChartConfig,
   SavedChartTemplate,
   saveUserChartConfig,
+  saveUserDefaultChartConfig,
   UserChartConfig,
 } from '../engine/userChartConfig';
 import { TradeForgeStore } from '../store/useTradeForgeStore';
 import {
   AlertChannelConfig,
+  CHART_DATE_RANGE_MAP,
+  CHART_DATE_RANGE_PRESETS,
+  ChartDateRangePreset,
   ChartinkSortKey,
   ExchangeId,
   MovingAverageType,
@@ -360,6 +368,9 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
 
   // Chart Studio Defaults draft (synced with userChartConfig)
   const [chartConfig, setChartConfig] = useState<UserChartConfig>(() => loadUserChartConfig(false));
+  const [hasCustomChartDefault, setHasCustomChartDefault] = useState<boolean>(() =>
+    hasUserDefaultChartConfig()
+  );
   const [chartTemplates, setChartTemplates] = useState<SavedChartTemplate[]>(() =>
     loadSavedChartTemplates()
   );
@@ -489,11 +500,45 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
     setStorageInfo(measureLocalStorageBytes());
   };
 
-  const handleResetChartDefaults = () => {
-    const defaults = getDefaultUserChartConfig(false);
-    const saved = saveUserChartConfig(defaults, false, true);
+  const handleSelectDefaultDateRange = (preset: ChartDateRangePreset) => {
+    const spec = CHART_DATE_RANGE_MAP[preset];
+    handlePatchChartConfig({
+      defaultRangePreset: preset,
+      timeframe: spec.timeframe,
+      preferredRangeByTimeframe: {
+        ...chartConfig.preferredRangeByTimeframe,
+        [spec.timeframe]: spec.historyRange,
+      },
+    });
+  };
+
+  const handleSaveAsMyChartDefault = () => {
+    const saved = saveUserDefaultChartConfig(chartConfig, false, true);
     setChartConfig(saved);
-    notify('Restored Chart Studio defaults.', 'info');
+    setHasCustomChartDefault(true);
+    setStorageInfo(measureLocalStorageBytes());
+    notify(
+      `Saved Default Chart Settings (${saved.defaultRangePreset} · ${saved.timeframe} · ${
+        saved.chartType === 'line' ? 'Line' : 'Candlesticks'
+      }).`,
+      'success'
+    );
+  };
+
+  const handleApplyMyChartDefault = () => {
+    const custom = loadUserDefaultChartConfig(false) ?? getDefaultUserChartConfig(false);
+    const saved = saveUserChartConfig(custom, false, true);
+    setChartConfig(saved);
+    setStorageInfo(measureLocalStorageBytes());
+    notify('Applied your saved Default Chart Settings across all charts.', 'info');
+  };
+
+  const handleFactoryResetChartDefaults = () => {
+    const factory = clearUserDefaultChartConfig(false, true);
+    setChartConfig(factory);
+    setHasCustomChartDefault(false);
+    setStorageInfo(measureLocalStorageBytes());
+    notify('Restored factory Default Chart Settings across all charts.', 'info');
   };
 
   const handleDeleteTemplate = (id: string) => {
@@ -859,18 +904,66 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
               <section className="rounded-xl border border-line bg-surface p-5 space-y-5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-semibold text-ink">Default Chart Behavior</h3>
+                    <h3 className="text-sm font-semibold text-ink">Default Chart Settings</h3>
                     <p className="text-xs text-ink-muted mt-0.5">
-                      Changes sync live across Stock Research charts and Chart Studio.
+                      Syncs live across Chart Studio, Stock Research, Market Indices, and Backtesting.
+                      {hasCustomChartDefault && (
+                        <span className="text-success font-medium ml-1.5">
+                          · Personal Default saved
+                        </span>
+                      )}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleResetChartDefaults}
-                    className="h-8 px-3 rounded-lg border border-line bg-surface-secondary hover:border-primary text-ink font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" /> Reset Chart Defaults
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveAsMyChartDefault}
+                      className="h-8 px-3 rounded-lg bg-primary text-white hover:opacity-95 font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Save className="h-3.5 w-3.5" /> Set as Default
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleApplyMyChartDefault}
+                      className="h-8 px-3 rounded-lg border border-primary/50 bg-primary-soft text-primary hover:bg-primary hover:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <BookmarkCheck className="h-3.5 w-3.5" /> Apply My Default
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleFactoryResetChartDefaults}
+                      className="h-8 px-3 rounded-lg border border-line bg-surface-secondary hover:border-danger/60 hover:text-danger-ink text-ink-muted font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Factory Reset
+                    </button>
+                  </div>
+                </div>
+
+                {/* Default Date Range Strip (1D · 1W · 1M · 6M · YTD · 1Y · 5Y · 10Y · MAX) */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <span className="font-medium text-ink">Default Date Range</span>
+                    <span className="text-[11px] text-ink-muted font-mono">
+                      {CHART_DATE_RANGE_MAP[chartConfig.defaultRangePreset]?.tooltip}
+                    </span>
+                  </div>
+                  <div className="inline-flex flex-wrap rounded-lg bg-surface-secondary border border-line p-1 gap-1">
+                    {CHART_DATE_RANGE_PRESETS.map((spec) => (
+                      <button
+                        key={spec.id}
+                        type="button"
+                        title={spec.tooltip}
+                        onClick={() => handleSelectDefaultDateRange(spec.id)}
+                        className={`px-2.5 py-1.5 rounded-md font-mono font-medium cursor-pointer whitespace-nowrap ${
+                          chartConfig.defaultRangePreset === spec.id
+                            ? 'bg-surface text-primary font-semibold'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {spec.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
