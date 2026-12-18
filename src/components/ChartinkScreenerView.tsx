@@ -615,7 +615,7 @@ function HoverChartPreview({ row, timeframe, anchorRect, matchedPrompts }: Hover
               : '—'}
           </strong>
         </span>
-        <span className="font-sans text-primary font-medium">Click for {timeframe} Chart</span>
+        <span className="font-sans text-ink-muted font-medium">Preview · {timeframe}</span>
       </div>
     </div>
   );
@@ -2274,13 +2274,9 @@ export function ChartinkScreenerView({
                           }`}
                         >
                           <td className="py-2.5 px-3">
-                            <button
-                              type="button"
-                              onClick={() => void handleNavigateStock(row.symbol, 'chart')}
-                              className="text-left group cursor-pointer"
-                            >
+                            <div className="text-left select-text">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-bold text-ink group-hover:text-primary">
+                                <span className="font-bold text-ink">
                                   {row.symbol}
                                 </span>
                                 {openingSymbol === row.symbol ? (
@@ -2303,7 +2299,7 @@ export function ChartinkScreenerView({
                               <div className="text-[11px] text-ink-muted truncate max-w-[180px]">
                                 {row.name} · {row.sector}
                               </div>
-                            </button>
+                            </div>
                           </td>
 
                           <td className="py-2.5 px-3 text-right font-mono tabular-nums">

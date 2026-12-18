@@ -68,6 +68,7 @@ export const SIDEBAR_GROUPS: NavGroup[] = [
   {
     title: 'Strategies',
     items: [
+      { id: 'strategy-playbook', label: 'Strategy Playbook', icon: Compass },
       { id: 'strategy-library', label: 'Strategy Library', icon: Layers },
       { id: 'strategy-builder', label: 'Strategy Builder', icon: PlusCircle },
       { id: 'strategy-scanner', label: 'Strategy Scanner', icon: Radar },

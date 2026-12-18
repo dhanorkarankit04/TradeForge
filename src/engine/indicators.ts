@@ -394,42 +394,76 @@ export function calcBollingerBands(closes: number[], period = 20, stdMult = 2) {
 }
 
 export function calcSupertrend(candles: OHLCVCandle[], period = 10, multiplier = 3) {
-  const atr = calcATR(candles, period);
-  const supertrend: (number | null)[] = new Array(candles.length).fill(null);
-  const dir: ('bullish' | 'bearish' | null)[] = new Array(candles.length).fill(null);
+  const n = candles.length;
+  const supertrend: (number | null)[] = new Array(n).fill(null);
+  const dir: ('bullish' | 'bearish' | null)[] = new Array(n).fill(null);
+  const direction: (-1 | 1 | null)[] = new Array(n).fill(null);
 
-  let finalUpper = 0;
-  let finalLower = 0;
-  let trend: 'bullish' | 'bearish' = 'bullish';
-
-  for (let i = 0; i < candles.length; i++) {
-    if (atr[i] === null) continue;
-    const hl2 = (candles[i].high + candles[i].low) / 2;
-    const basicUpper = hl2 + multiplier * atr[i]!;
-    const basicLower = hl2 - multiplier * atr[i]!;
-
-    if (i === period) {
-      finalUpper = basicUpper;
-      finalLower = basicLower;
-      trend = candles[i].close >= finalUpper ? 'bullish' : 'bearish';
-    } else {
-      finalUpper =
-        basicUpper < finalUpper || candles[i - 1].close > finalUpper ? basicUpper : finalUpper;
-      finalLower =
-        basicLower > finalLower || candles[i - 1].close < finalLower ? basicLower : finalLower;
-
-      if (trend === 'bullish' && candles[i].close < finalLower) {
-        trend = 'bearish';
-      } else if (trend === 'bearish' && candles[i].close > finalUpper) {
-        trend = 'bullish';
-      }
-    }
-
-    dir[i] = trend;
-    supertrend[i] = round2(trend === 'bullish' ? finalLower : finalUpper);
+  if (n <= period) {
+    return { supertrend, supertrendDir: dir, direction };
   }
 
-  return { supertrend, supertrendDir: dir };
+  // Exact TradingView ta.atr(atrPeriod) (Wilder's RMA in full precision)
+  const atrRaw: (number | null)[] = new Array(n).fill(null);
+  const trs: number[] = [candles[0].high - candles[0].low];
+  for (let i = 1; i < n; i++) {
+    const prevClose = candles[i - 1].close;
+    trs.push(
+      Math.max(
+        candles[i].high - candles[i].low,
+        Math.abs(candles[i].high - prevClose),
+        Math.abs(candles[i].low - prevClose)
+      )
+    );
+  }
+  let rma = trs.slice(1, period + 1).reduce((a, b) => a + b, 0) / period;
+  atrRaw[period] = rma;
+  for (let i = period + 1; i < n; i++) {
+    rma = (rma * (period - 1) + trs[i]) / period;
+    atrRaw[i] = rma;
+  }
+
+  // Exact TradingView ta.supertrend(factor, atrPeriod)
+  let prevLowerBand = 0;
+  let prevUpperBand = 0;
+  let prevSuperTrend: number | null = null;
+
+  for (let i = 1; i < n; i++) {
+    const curAtr = atrRaw[i];
+    if (curAtr === null) continue;
+
+    const hl2 = (candles[i].high + candles[i].low) / 2;
+    let upperBand = hl2 + multiplier * curAtr;
+    let lowerBand = hl2 - multiplier * curAtr;
+    const prevClose = candles[i - 1].close;
+
+    if (prevSuperTrend !== null) {
+      lowerBand =
+        lowerBand > prevLowerBand || prevClose < prevLowerBand ? lowerBand : prevLowerBand;
+      upperBand =
+        upperBand < prevUpperBand || prevClose > prevUpperBand ? upperBand : prevUpperBand;
+    }
+
+    let curDir: -1 | 1;
+    if (atrRaw[i - 1] === null || prevSuperTrend === null) {
+      curDir = 1;
+    } else if (prevSuperTrend === prevUpperBand) {
+      curDir = candles[i].close > upperBand ? -1 : 1;
+    } else {
+      curDir = candles[i].close < lowerBand ? 1 : -1;
+    }
+
+    const stVal = curDir === -1 ? lowerBand : upperBand;
+    direction[i] = curDir;
+    dir[i] = curDir < 0 ? 'bullish' : 'bearish';
+    supertrend[i] = round2(stVal);
+
+    prevLowerBand = lowerBand;
+    prevUpperBand = upperBand;
+    prevSuperTrend = stVal;
+  }
+
+  return { supertrend, supertrendDir: dir, direction };
 }
 
 export function calcRollingVWAP(candles: OHLCVCandle[], window = 20): (number | null)[] {

@@ -64,6 +64,7 @@ const VIEW_BREADCRUMBS: Record<NavViewId, [string, string]> = {
   'stock-research': ['Research', 'Stock Research'],
   'chart-studio': ['Research', 'Chart Studio'],
   seasonality: ['Research', 'Seasonality Monthly'],
+  'strategy-playbook': ['Strategies', 'Strategy Playbook & Guide'],
   'strategy-library': ['Strategies', 'Strategy Library'],
   'strategy-builder': ['Strategies', 'Visual Strategy Builder'],
   'strategy-scanner': ['Strategies', 'Strategy Scanner'],

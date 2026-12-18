@@ -22,6 +22,9 @@ const CONDITION_LABELS: Record<AlertConditionType, string> = {
   rsi_below: 'RSI(14) Below Threshold',
   rvol_above: 'Relative Volume Above (x)',
   pattern_invalidation: 'Pattern / Swing Low Invalidation (₹)',
+  supertrend_up: 'Supertrend: Downtrend to Uptrend',
+  supertrend_down: 'Supertrend: Uptrend to Downtrend',
+  supertrend_change: 'Supertrend: Trend Change (Up/Down)',
 };
 
 interface AlertsViewProps {
@@ -73,6 +76,12 @@ export function AlertsView({ store, onInspectChart }: AlertsViewProps) {
       setThresholdValue(35);
     } else if (cond === 'rvol_above') {
       setThresholdValue(1.5);
+    } else if (
+      cond === 'supertrend_up' ||
+      cond === 'supertrend_down' ||
+      cond === 'supertrend_change'
+    ) {
+      setThresholdValue(Math.round((snap.supertrend ?? snap.close) * 100) / 100);
     }
   };
 

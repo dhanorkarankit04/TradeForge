@@ -28,7 +28,8 @@ export type ChartIndicatorType =
   | 'stoch'
   | 'atr'
   | 'adx'
-  | 'obv';
+  | 'obv'
+  | 'volma';
 
 export type IndicatorCategory =
   | 'Overlays'
@@ -37,13 +38,17 @@ export type IndicatorCategory =
   | 'Oscillators'
   | 'Volume';
 
+export type IndicatorLineStyle = 'solid' | 'dashed' | 'dotted';
+export type IndicatorLineWidth = 1 | 2 | 3;
+
 export interface IndicatorParamSpec {
   key: string;
   label: string;
-  type: 'number' | 'boolean';
+  type: 'number' | 'boolean' | 'select';
   min?: number;
   max?: number;
   step?: number;
+  options?: { value: string; label: string }[];
 }
 
 export interface IndicatorCatalogItem {
@@ -56,7 +61,7 @@ export interface IndicatorCatalogItem {
   popular?: boolean;
   description: string;
   defaultColor: string;
-  defaultParams: Record<string, number | boolean>;
+  defaultParams: Record<string, number | boolean | string>;
   paramSpecs: IndicatorParamSpec[];
 }
 
@@ -65,17 +70,23 @@ export interface ChartIndicatorInstance {
   type: ChartIndicatorType;
   visible: boolean;
   color: string;
-  params: Record<string, number | boolean>;
+  lineWidth?: IndicatorLineWidth;
+  lineStyle?: IndicatorLineStyle;
+  params: Record<string, number | boolean | string>;
 }
 
 export interface ComputedLineOutput {
   key: string;
   label: string;
   color: string;
-  lineWidth?: 1 | 2;
-  lineStyle?: 'solid' | 'dashed' | 'dotted';
+  lineWidth?: IndicatorLineWidth;
+  lineStyle?: IndicatorLineStyle;
   pointOnly?: boolean;
+  priceScaleId?: string;
+  priceFormat?: 'price' | 'volume';
   values: (number | null)[];
+  pointColors?: (string | null)[];
+  segmentColors?: (string | null)[];
 }
 
 export interface ComputedHistogramOutput {
@@ -103,6 +114,135 @@ export const INDICATOR_COLORS = [
   '#DC2626', // Red
   '#4F46E5', // Indigo
 ] as const;
+
+export interface IndicatorColorSwatch {
+  hex: string;
+  label: string;
+}
+
+export interface ThemeIndicatorColorGroup {
+  themeName: string;
+  themeColors: IndicatorColorSwatch[];
+  standardColors: IndicatorColorSwatch[];
+}
+
+const LIGHT_STANDARD_COLORS: IndicatorColorSwatch[] = [
+  { hex: '#DC2626', label: 'Crimson' },
+  { hex: '#EA580C', label: 'Burnt Orange' },
+  { hex: '#D97706', label: 'Amber' },
+  { hex: '#CA8A04', label: 'Gold' },
+  { hex: '#16A34A', label: 'Emerald' },
+  { hex: '#0D9488', label: 'Teal' },
+  { hex: '#0891B2', label: 'Cyan' },
+  { hex: '#2563EB', label: 'Royal Blue' },
+  { hex: '#4F46E5', label: 'Indigo' },
+  { hex: '#7C3AED', label: 'Violet' },
+  { hex: '#DB2777', label: 'Magenta' },
+  { hex: '#475569', label: 'Slate' },
+];
+
+const DARK_STANDARD_COLORS: IndicatorColorSwatch[] = [
+  { hex: '#F87171', label: 'Coral Red' },
+  { hex: '#FB923C', label: 'Tangerine' },
+  { hex: '#F59E0B', label: 'Amber Gold' },
+  { hex: '#FACC15', label: 'Lemon' },
+  { hex: '#A3E635', label: 'Lime' },
+  { hex: '#34D399', label: 'Emerald' },
+  { hex: '#2DD4BF', label: 'Turquoise' },
+  { hex: '#22D3EE', label: 'Cyan' },
+  { hex: '#38BDF8', label: 'Sky Blue' },
+  { hex: '#60A5FA', label: 'Electric Blue' },
+  { hex: '#A78BFA', label: 'Violet' },
+  { hex: '#F472B6', label: 'Hot Pink' },
+];
+
+export function getThemeIndicatorColors(
+  theme: 'light' | 'dark',
+  darkPalette?: string
+): ThemeIndicatorColorGroup {
+  if (theme === 'light') {
+    return {
+      themeName: 'Light Theme',
+      themeColors: [
+        { hex: '#6C63B5', label: 'TradeForge Indigo' },
+        { hex: '#2563EB', label: 'Cobalt Blue' },
+        { hex: '#28765C', label: 'Forest Green' },
+        { hex: '#B64E68', label: 'Berry Crimson' },
+        { hex: '#A87932', label: 'Warm Ochre' },
+        { hex: '#263248', label: 'Deep Ink' },
+      ],
+      standardColors: LIGHT_STANDARD_COLORS,
+    };
+  }
+
+  switch (darkPalette) {
+    case 'pastel-green':
+      return {
+        themeName: 'Pastel Green',
+        themeColors: [
+          { hex: '#9EBB8C', label: 'RAL Sage' },
+          { hex: '#83A86C', label: 'Moss Green' },
+          { hex: '#B9CEAC', label: 'Soft Leaf' },
+          { hex: '#E1C88F', label: 'Honey Gold' },
+          { hex: '#E7AAB3', label: 'Soft Rose' },
+          { hex: '#EFF4EC', label: 'Botanical Cream' },
+        ],
+        standardColors: DARK_STANDARD_COLORS,
+      };
+    case 'obsidian-amber':
+      return {
+        themeName: 'Obsidian Amber',
+        themeColors: [
+          { hex: '#DFB977', label: 'Champagne Gold' },
+          { hex: '#FBBF24', label: 'Bright Amber' },
+          { hex: '#C9B294', label: 'Warm Sand' },
+          { hex: '#90C8A0', label: 'Warm Sage' },
+          { hex: '#E39AA0', label: 'Dusty Coral' },
+          { hex: '#F4EFE9', label: 'Warm Ivory' },
+        ],
+        standardColors: DARK_STANDARD_COLORS,
+      };
+    case 'nordic-ocean':
+      return {
+        themeName: 'Nordic Ocean',
+        themeColors: [
+          { hex: '#82C4D4', label: 'Glacier Cyan' },
+          { hex: '#A1C6DB', label: 'Fjord Sky' },
+          { hex: '#86D1B8', label: 'Seafoam Mint' },
+          { hex: '#E5C98E', label: 'Nordic Sand' },
+          { hex: '#E6A0AE', label: 'Coral Rose' },
+          { hex: '#EAF2F6', label: 'Frost White' },
+        ],
+        standardColors: DARK_STANDARD_COLORS,
+      };
+    case 'graphite-rose':
+      return {
+        themeName: 'Graphite Rose',
+        themeColors: [
+          { hex: '#DF9EB4', label: 'Dusty Rose' },
+          { hex: '#B9B2D8', label: 'Periwinkle' },
+          { hex: '#8ED1B5', label: 'Mint Leaf' },
+          { hex: '#E6C78C', label: 'Warm Gold' },
+          { hex: '#EA98A8', label: 'Blush Red' },
+          { hex: '#F1EFF5', label: 'Pearl White' },
+        ],
+        standardColors: DARK_STANDARD_COLORS,
+      };
+    default:
+      return {
+        themeName: 'Midnight Lavender',
+        themeColors: [
+          { hex: '#B7A9F4', label: 'Soft Lavender' },
+          { hex: '#A3B9ED', label: 'Ice Sky' },
+          { hex: '#8DD6BA', label: 'Mint Green' },
+          { hex: '#E6A3B5', label: 'Rose Blush' },
+          { hex: '#E9CB91', label: 'Warm Gold' },
+          { hex: '#EDF0F7', label: 'Starlight White' },
+        ],
+        standardColors: DARK_STANDARD_COLORS,
+      };
+  }
+}
 
 export const INDICATOR_CATALOG: IndicatorCatalogItem[] = [
   {
@@ -358,6 +498,31 @@ export const INDICATOR_CATALOG: IndicatorCatalogItem[] = [
       { key: 'signalLength', label: 'EMA Signal', type: 'number', min: 2, max: 100, step: 1 },
     ],
   },
+  {
+    type: 'volma',
+    name: 'Volume Moving Average (Vol Avg)',
+    shortName: 'Vol Avg',
+    category: 'Volume',
+    pane: 'overlay',
+    allowMultiple: true,
+    popular: true,
+    description:
+      'Moving average (SMA or EMA) plotted directly over the chart volume bars to spot high-volume breakouts and surges.',
+    defaultColor: '#F59E0B',
+    defaultParams: { length: 20, maType: 'sma' },
+    paramSpecs: [
+      { key: 'length', label: 'MA Length', type: 'number', min: 2, max: 200, step: 1 },
+      {
+        key: 'maType',
+        label: 'Type',
+        type: 'select',
+        options: [
+          { value: 'sma', label: 'SMA' },
+          { value: 'ema', label: 'EMA' },
+        ],
+      },
+    ],
+  },
 ];
 
 export const INDICATOR_CATALOG_MAP: Record<ChartIndicatorType, IndicatorCatalogItem> =
@@ -419,16 +584,22 @@ export function saveIndicators(list: ChartIndicatorInstance[]) {
 export function createIndicatorInstance(
   type: ChartIndicatorType,
   existing: ChartIndicatorInstance[],
-  paramOverrides?: Record<string, number | boolean>
+  paramOverrides?: Record<string, number | boolean | string>,
+  themeColors?: string[]
 ): ChartIndicatorInstance {
   const meta = INDICATOR_CATALOG_MAP[type];
   const sameTypeCount = existing.filter((x) => x.type === type).length;
-  const color = meta.allowMultiple
-    ? INDICATOR_COLORS[(sameTypeCount + existing.length) % INDICATOR_COLORS.length]
-    : meta.defaultColor;
+  const palette = themeColors && themeColors.length > 0 ? themeColors : [...INDICATOR_COLORS];
+  const color =
+    meta.allowMultiple && !(type === 'volma' && sameTypeCount === 0)
+      ? palette[(sameTypeCount + existing.length) % palette.length]
+      : meta.defaultColor;
 
-  const params: Record<string, number | boolean> = { ...meta.defaultParams, ...paramOverrides };
-  // Give a sensible distinct default length when adding multiple EMAs/SMAs
+  const params: Record<string, number | boolean | string> = {
+    ...meta.defaultParams,
+    ...paramOverrides,
+  };
+  // Give a sensible distinct default length when adding multiple EMAs/SMAs/Vol Avgs
   if (meta.allowMultiple && !paramOverrides?.length && sameTypeCount > 0) {
     const presetLengths = [20, 50, 200, 9, 100, 10];
     const usedLengths = new Set(
@@ -479,6 +650,10 @@ export function formatIndicatorTitle(inst: ChartIndicatorInstance): string {
       return `Stoch (${Number(p.kLength ?? 14)}, ${Number(p.kSmooth ?? 3)}, ${Number(p.dSmooth ?? 3)})`;
     case 'obv':
       return `OBV (${Number(p.signalLength ?? 20)})`;
+    case 'volma':
+      return String(p.maType ?? 'sma') === 'ema'
+        ? `Vol EMA ${Number(p.length ?? 20)}`
+        : `Vol Avg ${Number(p.length ?? 20)}`;
   }
 }
 
@@ -768,7 +943,38 @@ function calcOBV(candles: OHLCVCandle[], signalLength = 20) {
   return { obv: obv.map((v) => v as number | null), signal };
 }
 
+function applyInstanceLineOverrides(
+  result: ComputedIndicatorResult,
+  inst: ChartIndicatorInstance
+): ComputedIndicatorResult {
+  if (!inst.lineWidth && !inst.lineStyle) return result;
+  return {
+    ...result,
+    lines: result.lines.map((line, idx) => {
+      const isPrimary = idx === 0 || result.type === 'supertrend';
+      if (!isPrimary) return line;
+      return {
+        ...line,
+        ...(inst.lineWidth ? { lineWidth: inst.lineWidth } : {}),
+        ...(inst.lineStyle ? { lineStyle: inst.lineStyle } : {}),
+      };
+    }),
+  };
+}
+
 export function computeChartIndicator(
+  inst: ChartIndicatorInstance,
+  candles: OHLCVCandle[],
+  timeframe: Timeframe,
+  themeColors: { upColor: string; downColor: string; isDark: boolean }
+): ComputedIndicatorResult {
+  return applyInstanceLineOverrides(
+    computeChartIndicatorRaw(inst, candles, timeframe, themeColors),
+    inst
+  );
+}
+
+function computeChartIndicatorRaw(
   inst: ChartIndicatorInstance,
   candles: OHLCVCandle[],
   timeframe: Timeframe,
@@ -815,19 +1021,49 @@ export function computeChartIndicator(
       const mult = Math.max(0.5, Number(p.multiplier ?? 3));
       const showSignals = Boolean(p.showSignals ?? true);
       const st = calcSupertrend(candles, period, mult);
-      const bullLine: (number | null)[] = st.supertrend.map((v, i) =>
-        st.supertrendDir[i] === 'bullish' ? v : null
+      const UP_COLOR = '#22C55E';
+      const DOWN_COLOR = '#EF4444';
+
+      // Single Supertrend line colored green (direction < 0) or red (direction > 0)
+      // with clean transparent line-breaks at trend flips so only ONE line is ever drawn.
+      const values: (number | null)[] = st.supertrend.map((v, i) =>
+        i > 0 && st.direction[i] !== null ? v : null
       );
-      const bearLine: (number | null)[] = st.supertrend.map((v, i) =>
-        st.supertrendDir[i] === 'bearish' ? v : null
+      const pointColors: (string | null)[] = st.direction.map((d, i) =>
+        i > 0 && d !== null ? (d < 0 ? UP_COLOR : DOWN_COLOR) : null
       );
+      const segmentColors: (string | null)[] = values.map((v, i) => {
+        if (v === null) return null;
+        const curDir = st.direction[i];
+        if (curDir === null) return null;
+        const nextValid = i + 1 < candles.length && values[i + 1] !== null;
+        if (nextValid && st.direction[i + 1] !== curDir) {
+          return 'rgba(0, 0, 0, 0)';
+        }
+        return curDir < 0 ? UP_COLOR : DOWN_COLOR;
+      });
+
+      let activeColor = UP_COLOR;
+      for (let i = values.length - 1; i >= 0; i--) {
+        if (values[i] !== null && pointColors[i]) {
+          activeColor = pointColors[i]!;
+          break;
+        }
+      }
+
       const signals: { time: number; type: 'buy' | 'sell'; text: string }[] = [];
       if (showSignals) {
         for (let i = 1; i < candles.length; i++) {
-          if (st.supertrendDir[i - 1] === 'bearish' && st.supertrendDir[i] === 'bullish') {
-            signals.push({ time: candles[i].time, type: 'buy', text: 'ST Buy' });
-          } else if (st.supertrendDir[i - 1] === 'bullish' && st.supertrendDir[i] === 'bearish') {
-            signals.push({ time: candles[i].time, type: 'sell', text: 'ST Sell' });
+          const prevDir = st.direction[i - 1];
+          const curDir = st.direction[i];
+          if (prevDir !== null && curDir !== null) {
+            if (prevDir > curDir) {
+              // direction[1] > direction -> Downtrend to Uptrend
+              signals.push({ time: candles[i].time, type: 'buy', text: 'ST Buy' });
+            } else if (prevDir < curDir) {
+              // direction[1] < direction -> Uptrend to Downtrend
+              signals.push({ time: candles[i].time, type: 'sell', text: 'ST Sell' });
+            }
           }
         }
       }
@@ -837,18 +1073,13 @@ export function computeChartIndicator(
         pane: meta.pane,
         lines: [
           {
-            key: 'bull',
-            label: 'ST Bull',
-            color: '#089981',
+            key: 'supertrend',
+            label: 'Supertrend',
+            color: activeColor,
             lineWidth: 2,
-            values: bullLine,
-          },
-          {
-            key: 'bear',
-            label: 'ST Bear',
-            color: '#F23645',
-            lineWidth: 2,
-            values: bearLine,
+            values,
+            pointColors,
+            segmentColors,
           },
         ],
         signals,
@@ -1146,6 +1377,34 @@ export function computeChartIndicator(
             lineWidth: 1,
             lineStyle: 'dashed',
             values: res.signal,
+          },
+        ],
+      };
+    }
+
+    case 'volma': {
+      const len = Math.max(2, Math.floor(Number(p.length ?? 20)));
+      const maType = String(p.maType ?? 'sma') === 'ema' ? 'ema' : 'sma';
+      const hasVol = candles.some((c) => c.volume > 0);
+      const vols = candles.map((c) => c.volume);
+      const values = hasVol
+        ? maType === 'ema'
+          ? calcEMA(vols, len)
+          : calcSMA(vols, len)
+        : candles.map(() => null);
+      return {
+        instanceId: inst.id,
+        type: inst.type,
+        pane: meta.pane,
+        lines: [
+          {
+            key: 'volma',
+            label: maType === 'ema' ? `Vol EMA ${len}` : `Vol Avg ${len}`,
+            color: inst.color,
+            lineWidth: 2,
+            priceScaleId: 'volume',
+            priceFormat: 'volume',
+            values,
           },
         ],
       };

@@ -108,8 +108,10 @@ import {
   createIndicatorInstance,
   formatIndicatorTitle,
   getDefaultIndicators,
+  getThemeIndicatorColors,
   INDICATOR_CATALOG_MAP,
-  INDICATOR_COLORS,
+  IndicatorLineStyle,
+  IndicatorLineWidth,
   saveIndicators,
 } from '../engine/chartIndicators';
 import { computeMACrossoverStrategy } from '../engine/indicators';
@@ -199,6 +201,7 @@ const FUTURE_TIMELINE_BARS = 120;
 const QUICK_INDICATOR_BUTTONS: { type: ChartIndicatorType; label: string }[] = [
   { type: 'vwap', label: 'VWAP' },
   { type: 'supertrend', label: 'Supertrend' },
+  { type: 'volma', label: 'Vol Avg' },
   { type: 'bb', label: 'BB' },
   { type: 'rsi', label: 'RSI' },
   { type: 'macd', label: 'MACD' },
@@ -1425,6 +1428,19 @@ export function LightweightChartPanel({
     []
   );
 
+  const themeIndicatorColorGroup = useMemo(
+    () => getThemeIndicatorColors(resolvedTheme, darkPalette),
+    [resolvedTheme, darkPalette]
+  );
+
+  const themeAutoPalette = useMemo(
+    () => [
+      ...themeIndicatorColorGroup.themeColors.map((c) => c.hex),
+      ...themeIndicatorColorGroup.standardColors.map((c) => c.hex),
+    ],
+    [themeIndicatorColorGroup]
+  );
+
   const handleAddIndicator = useCallback(
     (type: ChartIndicatorType) => {
       commitIndicators((prev) => {
@@ -1435,10 +1451,10 @@ export function LightweightChartPanel({
             return prev.map((x) => (x.id === existing.id ? { ...x, visible: true } : x));
           }
         }
-        return [...prev, createIndicatorInstance(type, prev)];
+        return [...prev, createIndicatorInstance(type, prev, undefined, themeAutoPalette)];
       });
     },
-    [commitIndicators]
+    [commitIndicators, themeAutoPalette]
   );
 
   const handleToggleQuickIndicator = useCallback(
@@ -1446,7 +1462,7 @@ export function LightweightChartPanel({
       commitIndicators((prev) => {
         const existing = prev.find((x) => x.type === type);
         if (!existing) {
-          return [...prev, createIndicatorInstance(type, prev)];
+          return [...prev, createIndicatorInstance(type, prev, undefined, themeAutoPalette)];
         }
         if (existing.visible) {
           setEditingIndicatorId((cur) => (cur === existing.id ? null : cur));
@@ -1455,7 +1471,7 @@ export function LightweightChartPanel({
         return prev.map((x) => (x.id === existing.id ? { ...x, visible: true } : x));
       });
     },
-    [commitIndicators]
+    [commitIndicators, themeAutoPalette]
   );
 
   const handleRemoveIndicator = useCallback(
@@ -1487,7 +1503,7 @@ export function LightweightChartPanel({
   );
 
   const handleUpdateIndicatorParam = useCallback(
-    (id: string, key: string, value: number | boolean) => {
+    (id: string, key: string, value: number | boolean | string) => {
       commitIndicators((prev) =>
         prev.map((x) => (x.id === id ? { ...x, params: { ...x.params, [key]: value } } : x))
       );
@@ -1498,6 +1514,34 @@ export function LightweightChartPanel({
   const handleUpdateIndicatorColor = useCallback(
     (id: string, color: string) => {
       commitIndicators((prev) => prev.map((x) => (x.id === id ? { ...x, color } : x)));
+    },
+    [commitIndicators]
+  );
+
+  const handleUpdateIndicatorStyle = useCallback(
+    (id: string, updates: { lineWidth?: IndicatorLineWidth; lineStyle?: IndicatorLineStyle }) => {
+      commitIndicators((prev) =>
+        prev.map((x) => (x.id === id ? { ...x, ...updates } : x))
+      );
+    },
+    [commitIndicators]
+  );
+
+  const handleResetIndicator = useCallback(
+    (id: string) => {
+      commitIndicators((prev) =>
+        prev.map((x) => {
+          if (x.id !== id) return x;
+          const meta = INDICATOR_CATALOG_MAP[x.type];
+          return {
+            ...x,
+            color: meta.defaultColor,
+            lineWidth: undefined,
+            lineStyle: undefined,
+            params: { ...meta.defaultParams },
+          };
+        })
+      );
     },
     [commitIndicators]
   );
@@ -1749,6 +1793,7 @@ export function LightweightChartPanel({
         textColor,
         fontFamily: '"JetBrains Mono", monospace',
         fontSize: 11,
+        attributionLogo: false,
       },
       localization: {
         timeFormatter: formatIstCrosshairTime,
@@ -1818,12 +1863,13 @@ export function LightweightChartPanel({
 
     const volSeries = mainChart.addSeries(HistogramSeries, {
       priceFormat: { type: 'volume' },
-      priceScaleId: '',
-      lastValueVisible: true,
+      priceScaleId: 'volume',
+      lastValueVisible: false,
       priceLineVisible: false,
     });
-    volSeries.priceScale().applyOptions({
+    mainChart.priceScale('volume').applyOptions({
       scaleMargins: { top: 0.82, bottom: 0 },
+      visible: false,
     });
 
     const createOverlaySeries = (
@@ -2136,36 +2182,42 @@ export function LightweightChartPanel({
         : []
     );
 
-    const buildLineData = (enabled: boolean, values: (number | null)[], segmented = false) => {
+    const buildLineData = (
+      enabled: boolean,
+      values: (number | null)[],
+      segmentColors?: (string | null)[]
+    ) => {
       if (!enabled) return [];
-      if (segmented) {
-        return displayCandles.map((c, idx) =>
-          values[idx] !== null
-            ? { time: c.time as UTCTimestamp, value: values[idx]! }
-            : { time: c.time as UTCTimestamp }
+      const out: { time: UTCTimestamp; value: number; color?: string }[] = [];
+      for (let idx = 0; idx < displayCandles.length; idx++) {
+        const val = values[idx];
+        if (val === null || val === undefined) continue;
+        const cVal = segmentColors?.[idx];
+        out.push(
+          cVal
+            ? { time: displayCandles[idx].time as UTCTimestamp, value: val, color: cVal }
+            : { time: displayCandles[idx].time as UTCTimestamp, value: val }
         );
       }
-      return displayCandles
-        .map((c, idx) =>
-          values[idx] !== null ? { time: c.time as UTCTimestamp, value: values[idx]! } : null
-        )
-        .filter((p): p is { time: UTCTimestamp; value: number } => p !== null);
+      return out;
     };
 
     h.maFastSeries.setData(buildLineData(overlays.maCrossover, maCrossoverResult.fastMA));
     h.maSlowSeries.setData(buildLineData(overlays.maCrossover, maCrossoverResult.slowMA));
 
-    // Sync dynamic TradingView overlay indicators (VWAP, Supertrend, BB, EMA/SMA/WMA/VWMA, Keltner, Donchian, Ichimoku, PSAR) in-place
+    // Sync dynamic TradingView overlay indicators (VWAP, Supertrend, BB, EMA/SMA/WMA/VWMA, Keltner, Donchian, Ichimoku, PSAR, Vol Avg) in-place
     const neededOverlayKeys = new Set<string>();
     const overlayRenderQueue: {
       seriesKey: string;
       color: string;
-      lineWidth: 1 | 2;
+      lineWidth: IndicatorLineWidth;
       lineStyle: LineStyle;
       pointOnly: boolean;
-      segmented: boolean;
       showAxisLabel: boolean;
+      priceScaleId?: string;
+      priceFormat?: 'price' | 'volume';
       values: (number | null)[];
+      segmentColors?: (string | null)[];
     }[] = [];
 
     computedIndicators.forEach((res) => {
@@ -2176,13 +2228,14 @@ export function LightweightChartPanel({
         const pointOnly = Boolean(line.pointOnly);
         const showAxisLabel =
           !pointOnly &&
+          line.priceScaleId !== 'volume' &&
           (res.type === 'supertrend' ||
             res.type === 'ema' ||
             res.type === 'sma' ||
             res.type === 'wma' ||
             res.type === 'vwma' ||
             (res.type === 'vwap' && line.key === 'vwap'));
-        const seriesKey = `${res.instanceId}|${line.key}|${line.color}|${lw}|${ls}|${pointOnly ? '1' : '0'}|${showAxisLabel ? '1' : '0'}`;
+        const seriesKey = `${res.instanceId}|${line.key}|${line.color}|${lw}|${ls}|${pointOnly ? '1' : '0'}|${showAxisLabel ? '1' : '0'}|${line.priceScaleId ?? 'right'}|${line.priceFormat ?? 'price'}`;
         neededOverlayKeys.add(seriesKey);
         overlayRenderQueue.push({
           seriesKey,
@@ -2190,9 +2243,11 @@ export function LightweightChartPanel({
           lineWidth: lw,
           lineStyle: ls,
           pointOnly,
-          segmented: res.type === 'supertrend',
           showAxisLabel,
+          priceScaleId: line.priceScaleId,
+          priceFormat: line.priceFormat,
           values: line.values,
+          segmentColors: line.segmentColors,
         });
       });
     });
@@ -2218,13 +2273,17 @@ export function LightweightChartPanel({
           lineVisible: !item.pointOnly,
           pointMarkersVisible: item.pointOnly,
           pointMarkersRadius: item.pointOnly ? 2.5 : undefined,
+          ...(item.priceScaleId ? { priceScaleId: item.priceScaleId } : {}),
+          ...(item.priceFormat === 'volume'
+            ? { priceFormat: { type: 'volume' as const } }
+            : {}),
           priceLineVisible: false,
           lastValueVisible: item.showAxisLabel,
           crosshairMarkerVisible: false,
         });
         h.dynamicOverlaySeries.set(item.seriesKey, series);
       }
-      series.setData(buildLineData(true, item.values, item.segmented));
+      series.setData(buildLineData(true, item.values, item.segmentColors));
     });
 
     // Sync Active Trade Plan price lines cleanly in-place
@@ -2328,7 +2387,14 @@ export function LightweightChartPanel({
         markers.push({
           time: sig.time as UTCTimestamp,
           position: sig.type === 'buy' ? 'belowBar' : 'aboveBar',
-          color: sig.type === 'buy' ? '#089981' : '#F23645',
+          color:
+            res.type === 'supertrend'
+              ? sig.type === 'buy'
+                ? '#22C55E'
+                : '#EF4444'
+              : sig.type === 'buy'
+                ? '#089981'
+                : '#F23645',
           shape: sig.type === 'buy' ? 'arrowUp' : 'arrowDown',
           text: sig.text,
         });
@@ -2868,14 +2934,82 @@ export function LightweightChartPanel({
     computedIndicators.forEach((res) => {
       if (res.pane !== 'overlay') return;
       if (res.type === 'supertrend') {
-        const bullLine = res.lines.find((l) => l.key === 'bull')?.values;
-        const bearLine = res.lines.find((l) => l.key === 'bear')?.values;
-        const hl2 = displayCandles.map((c) => (c.high + c.low) / 2);
-        if (bullLine) {
-          buildBandPolygon(`${res.instanceId}-st-bull`, hl2, bullLine, '#089981', isDark ? 0.14 : 0.11);
+        const stLine = res.lines[0];
+        const upTrendLine: (number | null)[] | undefined = stLine
+          ? stLine.values.map((v, idx) =>
+              stLine.pointColors?.[idx] === '#22C55E' ? v : null
+            )
+          : undefined;
+        const downTrendLine: (number | null)[] | undefined = stLine
+          ? stLine.values.map((v, idx) =>
+              stLine.pointColors?.[idx] === '#EF4444' ? v : null
+            )
+          : undefined;
+        // Exact TradingView Pine Script: bodyMiddle = barstate.isfirst ? na : (open + close) / 2
+        const bodyMiddle: (number | null)[] = displayCandles.map((c, idx) =>
+          idx === 0 ? null : (c.open + c.close) / 2
+        );
+        // fill(bodyMiddle, upTrend, color = color.new(color.green, 90), fillgaps = false)
+        if (upTrendLine) {
+          buildBandPolygon(
+            `${res.instanceId}-st-bull`,
+            bodyMiddle,
+            upTrendLine,
+            '#22C55E',
+            isDark ? 0.13 : 0.1
+          );
+          for (let i = startIdx; i <= endIdx; i++) {
+            const v = upTrendLine[i];
+            if (v === null || v === undefined) continue;
+            const prevNull = i === 0 || upTrendLine[i - 1] === null;
+            const nextNull = i === displayCandles.length - 1 || upTrendLine[i + 1] === null;
+            if (prevNull && nextNull) {
+              const x = chart.timeScale().logicalToCoordinate(i as Logical);
+              const y = series.priceToCoordinate(v);
+              if (x !== null && y !== null) {
+                elements.push(
+                  <circle
+                    key={`${res.instanceId}-st-bull-dot-${i}`}
+                    cx={Number(x)}
+                    cy={Number(y)}
+                    r={2.5}
+                    fill="#22C55E"
+                  />
+                );
+              }
+            }
+          }
         }
-        if (bearLine) {
-          buildBandPolygon(`${res.instanceId}-st-bear`, bearLine, hl2, '#F23645', isDark ? 0.14 : 0.11);
+        // fill(bodyMiddle, downTrend, color = color.new(color.red, 90), fillgaps = false)
+        if (downTrendLine) {
+          buildBandPolygon(
+            `${res.instanceId}-st-bear`,
+            downTrendLine,
+            bodyMiddle,
+            '#EF4444',
+            isDark ? 0.13 : 0.1
+          );
+          for (let i = startIdx; i <= endIdx; i++) {
+            const v = downTrendLine[i];
+            if (v === null || v === undefined) continue;
+            const prevNull = i === 0 || downTrendLine[i - 1] === null;
+            const nextNull = i === displayCandles.length - 1 || downTrendLine[i + 1] === null;
+            if (prevNull && nextNull) {
+              const x = chart.timeScale().logicalToCoordinate(i as Logical);
+              const y = series.priceToCoordinate(v);
+              if (x !== null && y !== null) {
+                elements.push(
+                  <circle
+                    key={`${res.instanceId}-st-bear-dot-${i}`}
+                    cx={Number(x)}
+                    cy={Number(y)}
+                    r={2.5}
+                    fill="#EF4444"
+                  />
+                );
+              }
+            }
+          }
         }
       } else if (res.type === 'bb' || res.type === 'keltner' || res.type === 'donchian') {
         const upper = res.lines.find((l) => l.key === 'upper')?.values;
@@ -5230,13 +5364,21 @@ export function LightweightChartPanel({
               ? comp.lines
                   .map((l) => ({
                     key: l.key,
+                    label: l.label,
                     val: activeBarIndex >= 0 ? l.values[activeBarIndex] ?? null : null,
-                    color: l.color,
+                    color:
+                      activeBarIndex >= 0 && l.pointColors?.[activeBarIndex]
+                        ? l.pointColors[activeBarIndex]!
+                        : l.color,
                   }))
                   .filter(
-                    (x): x is { key: string; val: number; color: string } => x.val !== null
+                    (x): x is { key: string; label: string; val: number; color: string } =>
+                      x.val !== null
                   )
               : [];
+            const isSupertrend = ind.type === 'supertrend';
+            const stActiveEntry = isSupertrend ? valueEntries[0] ?? null : null;
+            const swatchColor = isSupertrend && stActiveEntry ? stActiveEntry.color : ind.color;
             return (
               <div
                 key={ind.id}
@@ -5248,16 +5390,29 @@ export function LightweightChartPanel({
                       : 'border-line/45 bg-surface/70 text-ink-muted/65 hover:bg-surface/90'
                 }`}
               >
-                <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setEditingIndicatorId((cur) => (cur === ind.id ? null : ind.id))}
+                  title={`Edit ${formatIndicatorTitle(ind)} settings`}
+                  className="flex items-center gap-1.5 min-w-0 text-left hover:text-primary cursor-pointer transition-colors"
+                >
                   <span
                     className="h-2 w-2 rounded-xs shrink-0"
-                    style={{ backgroundColor: ind.color }}
+                    style={{ backgroundColor: swatchColor }}
                   />
                   <span className="font-medium whitespace-nowrap truncate">
                     {formatIndicatorTitle(ind)}
                   </span>
-                </div>
+                </button>
                 <div className="flex items-center justify-end gap-1.5 shrink-0">
+                  {ind.visible && isSupertrend && stActiveEntry && (
+                    <span
+                      className="text-[10px] font-semibold whitespace-nowrap"
+                      style={{ color: stActiveEntry.color }}
+                    >
+                      {stActiveEntry.color === '#22C55E' ? 'Up' : 'Down'}
+                    </span>
+                  )}
                   {ind.visible &&
                     valueEntries.slice(0, 3).map((entry) => (
                       <span
@@ -5265,10 +5420,12 @@ export function LightweightChartPanel({
                         className="font-mono tabular-nums font-semibold whitespace-nowrap"
                         style={{ color: entry.color }}
                       >
-                        {entry.val.toLocaleString('en-IN', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
+                        {ind.type === 'volma'
+                          ? formatCompactNumber(entry.val)
+                          : entry.val.toLocaleString('en-IN', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
                       </span>
                     ))}
                   <span className="inline-flex items-center justify-end gap-1 w-[44px] shrink-0">
@@ -6857,70 +7014,270 @@ export function LightweightChartPanel({
         </div>
       )}
 
-      {/* Inline Parameter Settings Bar for Selected Indicator */}
-      {editingIndicator && (
-        <div className="px-4 py-2 border-b border-line bg-primary-soft/25 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="font-semibold text-ink">
-              {INDICATOR_CATALOG_MAP[editingIndicator.type].name} Settings:
-            </span>
-            {INDICATOR_CATALOG_MAP[editingIndicator.type].paramSpecs.map((spec) => (
-              <label key={spec.key} className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-muted">
-                <span>{spec.label}</span>
-                {spec.type === 'boolean' ? (
-                  <input
-                    type="checkbox"
-                    checked={Boolean(editingIndicator.params[spec.key])}
-                    onChange={(e) =>
-                      handleUpdateIndicatorParam(editingIndicator.id, spec.key, e.target.checked)
-                    }
-                  />
-                ) : (
-                  <input
-                    type="number"
-                    min={spec.min}
-                    max={spec.max}
-                    step={spec.step ?? 1}
-                    value={Number(editingIndicator.params[spec.key] ?? 0)}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v)) {
-                        handleUpdateIndicatorParam(editingIndicator.id, spec.key, v);
-                      }
-                    }}
-                    className="h-6 w-16 rounded-md border border-line bg-surface px-1.5 font-mono tabular-nums text-xs text-ink focus:outline-none focus:border-primary"
-                  />
-                )}
-              </label>
-            ))}
+      {/* Inline Parameter & Theme Color Settings Bar for Selected Indicator */}
+      {editingIndicator && (() => {
+        const meta = INDICATOR_CATALOG_MAP[editingIndicator.type];
+        const comp = computedIndicators.get(editingIndicator.id);
+        const activeWidth: IndicatorLineWidth =
+          editingIndicator.lineWidth ?? comp?.lines[0]?.lineWidth ?? 2;
+        const activeStyle: IndicatorLineStyle =
+          editingIndicator.lineStyle ?? comp?.lines[0]?.lineStyle ?? 'solid';
+        const isSupertrendEdit = editingIndicator.type === 'supertrend';
 
-            <div className="flex items-center gap-1">
-              {INDICATOR_COLORS.map((hex) => (
+        return (
+          <div className="px-4 py-2.5 border-b border-line bg-primary-soft/20 flex flex-col gap-2 text-xs shrink-0">
+            {/* Row 1: Parameters, Line Thickness, Line Style & Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-xs shrink-0 border border-black/15"
+                    style={{ backgroundColor: editingIndicator.color }}
+                  />
+                  <span className="font-semibold text-ink">{meta.name}</span>
+                </div>
+
+                {meta.paramSpecs.map((spec) => (
+                  <label
+                    key={spec.key}
+                    className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-muted"
+                  >
+                    <span>{spec.label}</span>
+                    {spec.type === 'boolean' ? (
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editingIndicator.params[spec.key])}
+                        onChange={(e) =>
+                          handleUpdateIndicatorParam(
+                            editingIndicator.id,
+                            spec.key,
+                            e.target.checked
+                          )
+                        }
+                        className="h-3.5 w-3.5 accent-primary cursor-pointer"
+                      />
+                    ) : spec.type === 'select' && spec.options ? (
+                      <select
+                        value={String(
+                          editingIndicator.params[spec.key] ?? spec.options[0]?.value ?? ''
+                        )}
+                        onChange={(e) =>
+                          handleUpdateIndicatorParam(editingIndicator.id, spec.key, e.target.value)
+                        }
+                        className="h-6 rounded-md border border-line bg-surface px-1.5 text-[11.5px] font-medium text-ink focus:outline-none focus:border-primary cursor-pointer"
+                      >
+                        {spec.options.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="number"
+                        min={spec.min}
+                        max={spec.max}
+                        step={spec.step ?? 1}
+                        value={Number(editingIndicator.params[spec.key] ?? 0)}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) {
+                            handleUpdateIndicatorParam(editingIndicator.id, spec.key, v);
+                          }
+                        }}
+                        className="h-6 w-16 rounded-md border border-line bg-surface px-1.5 font-mono tabular-nums text-xs text-ink focus:outline-none focus:border-primary"
+                      />
+                    )}
+                  </label>
+                ))}
+
+                {/* Line Width Controls */}
+                <div className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
+                  <span>Width</span>
+                  <div className="inline-flex items-center rounded-md border border-line bg-surface p-0.5">
+                    {([1, 2, 3] as IndicatorLineWidth[]).map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() =>
+                          handleUpdateIndicatorStyle(editingIndicator.id, { lineWidth: w })
+                        }
+                        title={`${w}px line width`}
+                        className={`h-5 px-1.5 rounded text-[10.5px] font-mono cursor-pointer transition-colors ${
+                          activeWidth === w
+                            ? 'bg-primary text-white font-semibold'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {w}px
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Line Style Controls */}
+                <div className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
+                  <span>Style</span>
+                  <div className="inline-flex items-center rounded-md border border-line bg-surface p-0.5">
+                    {(
+                      [
+                        { id: 'solid', label: 'Solid' },
+                        { id: 'dashed', label: 'Dash' },
+                        { id: 'dotted', label: 'Dot' },
+                      ] as { id: IndicatorLineStyle; label: string }[]
+                    ).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() =>
+                          handleUpdateIndicatorStyle(editingIndicator.id, { lineStyle: st.id })
+                        }
+                        className={`h-5 px-1.5 rounded text-[10.5px] cursor-pointer transition-colors ${
+                          activeStyle === st.id
+                            ? 'bg-primary text-white font-semibold'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right-side Quick Actions */}
+              <div className="flex items-center gap-1.5">
                 <button
-                  key={hex}
                   type="button"
-                  onClick={() => handleUpdateIndicatorColor(editingIndicator.id, hex)}
-                  aria-label={`Set indicator color ${hex}`}
-                  className={`h-4 w-4 rounded-full cursor-pointer border ${
-                    editingIndicator.color === hex
-                      ? 'border-ink scale-110'
-                      : 'border-black/15 opacity-75 hover:opacity-100'
-                  }`}
-                  style={{ backgroundColor: hex }}
-                />
-              ))}
+                  onClick={() => handleToggleIndicatorVisible(editingIndicator.id)}
+                  title={editingIndicator.visible ? 'Hide indicator' : 'Show indicator'}
+                  className="inline-flex items-center gap-1 h-6 px-2 rounded-md border border-line bg-surface text-[11px] text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  {editingIndicator.visible ? (
+                    <Eye className="h-3 w-3" />
+                  ) : (
+                    <EyeOff className="h-3 w-3" />
+                  )}
+                  <span>{editingIndicator.visible ? 'Visible' : 'Hidden'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResetIndicator(editingIndicator.id)}
+                  title="Reset indicator parameters and style to default"
+                  className="inline-flex items-center gap-1 h-6 px-2 rounded-md border border-line bg-surface text-[11px] text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Reset</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveIndicator(editingIndicator.id)}
+                  title="Remove indicator"
+                  className="inline-flex items-center gap-1 h-6 px-2 rounded-md border border-line bg-surface text-[11px] text-danger-ink hover:bg-danger-soft/40 cursor-pointer"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingIndicatorId(null)}
+                  className="h-6 px-2.5 rounded-md bg-primary text-white text-[11px] font-semibold hover:opacity-90 cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setEditingIndicatorId(null)}
-            className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-          >
-            Done
-          </button>
-        </div>
-      )}
+            {/* Row 2: Theme-Aware Color Palette + Full Spectrum + Custom Picker */}
+            {!isSupertrendEdit && (
+              <div className="flex flex-wrap items-center gap-2.5 pt-1 border-t border-line/60">
+                {/* Active Theme Swatches */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10.5px] font-medium text-ink-muted whitespace-nowrap">
+                    {themeIndicatorColorGroup.themeName}:
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {themeIndicatorColorGroup.themeColors.map((sw) => {
+                      const selected =
+                        editingIndicator.color.toLowerCase() === sw.hex.toLowerCase();
+                      return (
+                        <button
+                          key={`theme-${sw.hex}`}
+                          type="button"
+                          onClick={() => handleUpdateIndicatorColor(editingIndicator.id, sw.hex)}
+                          title={`${sw.label} (${sw.hex})`}
+                          aria-label={`Set color ${sw.label}`}
+                          className={`h-4.5 w-4.5 rounded-full cursor-pointer border transition-transform flex items-center justify-center ${
+                            selected
+                              ? 'border-ink ring-2 ring-primary/50 scale-110'
+                              : 'border-black/20 dark:border-white/20 opacity-85 hover:opacity-100 hover:scale-105'
+                          }`}
+                          style={{ backgroundColor: sw.hex }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <span className="h-3.5 w-px bg-line hidden sm:inline-block" />
+
+                {/* Extended Chart Spectrum (Light / Dark Optimized) */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10.5px] font-medium text-ink-muted whitespace-nowrap">
+                    Chart Colors:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {themeIndicatorColorGroup.standardColors.map((sw) => {
+                      const selected =
+                        editingIndicator.color.toLowerCase() === sw.hex.toLowerCase();
+                      return (
+                        <button
+                          key={`std-${sw.hex}`}
+                          type="button"
+                          onClick={() => handleUpdateIndicatorColor(editingIndicator.id, sw.hex)}
+                          title={`${sw.label} (${sw.hex})`}
+                          aria-label={`Set color ${sw.label}`}
+                          className={`h-4 w-4 rounded-full cursor-pointer border transition-transform ${
+                            selected
+                              ? 'border-ink ring-2 ring-primary/50 scale-110'
+                              : 'border-black/20 dark:border-white/20 opacity-80 hover:opacity-100 hover:scale-105'
+                          }`}
+                          style={{ backgroundColor: sw.hex }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <span className="h-3.5 w-px bg-line hidden sm:inline-block" />
+
+                {/* Custom Color Picker */}
+                <label
+                  title="Pick any custom color"
+                  className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md border border-line bg-surface hover:border-primary/60 cursor-pointer text-[11px] text-ink-muted"
+                >
+                  <span>Custom</span>
+                  <input
+                    type="color"
+                    value={
+                      /^#[0-9a-fA-F]{6}$/.test(editingIndicator.color)
+                        ? editingIndicator.color
+                        : '#F59E0B'
+                    }
+                    onChange={(e) =>
+                      handleUpdateIndicatorColor(editingIndicator.id, e.target.value)
+                    }
+                    aria-label="Pick custom indicator color"
+                    className="h-4 w-5 p-0 border-0 bg-transparent cursor-pointer"
+                  />
+                  <span className="font-mono text-[10px] uppercase text-ink">
+                    {editingIndicator.color}
+                  </span>
+                </label>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Floating Selected Drawing Editor Bar (Full R:R Editor for Long/Short Positions, Quick Hide/Text Bar for all other drawings) */}
       {(() => {
@@ -7250,26 +7607,77 @@ export function LightweightChartPanel({
                 )}
 
                 {/* Row 3: Volume Live Readout */}
-                {activeBar.volume > 0 && (
-                  <div className="flex items-center gap-2 text-[11px] leading-tight px-1">
-                    <span className="text-ink-muted">Vol</span>
-                    <span
-                      className="font-mono tabular-nums font-medium"
-                      style={{ color: activeBarUp ? '#089981' : '#F23645' }}
-                    >
-                      {formatCompactNumber(activeBar.volume)}
-                    </span>
-                    {onQuickTrade && !showBuySellBar && (
-                      <button
-                        type="button"
-                        onClick={() => setShowBuySellBar(true)}
-                        className="pointer-events-auto text-[10px] text-ink-muted hover:text-primary cursor-pointer ml-1"
+                {activeBar.volume > 0 && (() => {
+                  const activeVolMa = overlayIndicators.find(
+                    (ind) => ind.type === 'volma' && ind.visible
+                  );
+                  const activeVolMaComp = activeVolMa
+                    ? computedIndicators.get(activeVolMa.id)
+                    : undefined;
+                  const activeVolMaVal =
+                    activeVolMaComp && activeBarIndex >= 0
+                      ? activeVolMaComp.lines[0]?.values[activeBarIndex] ?? null
+                      : null;
+                  const activeVolMaLen = activeVolMa ? Number(activeVolMa.params.length ?? 20) : 20;
+                  const volRatio =
+                    activeVolMaVal && activeVolMaVal > 0
+                      ? activeBar.volume / activeVolMaVal
+                      : null;
+
+                  return (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-tight px-1">
+                      <span className="text-ink-muted">Vol</span>
+                      <span
+                        className="font-mono tabular-nums font-medium"
+                        style={{ color: activeBarUp ? '#089981' : '#F23645' }}
                       >
-                        Show Buy/Sell
-                      </button>
-                    )}
-                  </div>
-                )}
+                        {formatCompactNumber(activeBar.volume)}
+                      </span>
+                      {activeVolMa && activeVolMaVal !== null && (
+                        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                          <span className="font-sans text-ink-muted">
+                            {String(activeVolMa.params.maType ?? 'sma') === 'ema' ? 'EMA' : 'Avg'}(
+                            {activeVolMaLen})
+                          </span>
+                          <span className="font-medium" style={{ color: activeVolMa.color }}>
+                            {formatCompactNumber(activeVolMaVal)}
+                          </span>
+                          {volRatio !== null && (
+                            <span
+                              className={`text-[10px] font-semibold ${
+                                volRatio >= 1.5 ? 'text-profit-ink' : 'text-ink-muted'
+                              }`}
+                            >
+                              ({volRatio.toFixed(2)}x)
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingIndicatorId((cur) =>
+                                cur === activeVolMa.id ? null : activeVolMa.id
+                              )
+                            }
+                            title="Edit Volume Moving Average settings & color"
+                            aria-label="Edit Volume Moving Average settings"
+                            className="pointer-events-auto ml-0.5 text-ink-muted hover:text-primary cursor-pointer"
+                          >
+                            <Settings className="h-3 w-3" />
+                          </button>
+                        </span>
+                      )}
+                      {onQuickTrade && !showBuySellBar && (
+                        <button
+                          type="button"
+                          onClick={() => setShowBuySellBar(true)}
+                          className="pointer-events-auto text-[10px] text-ink-muted hover:text-primary cursor-pointer ml-1"
+                        >
+                          Show Buy/Sell
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Left-Side On-Chart Indicator Stack (directly under Vol, same alignment as Right) */}
                 {indicatorPanelPosition === 'left' && (
@@ -7567,7 +7975,10 @@ export function LightweightChartPanel({
                                 key: l.key,
                                 label: l.label,
                                 val: activeBarIndex >= 0 ? l.values[activeBarIndex] ?? null : null,
-                                color: l.color,
+                                color:
+                                  activeBarIndex >= 0 && l.pointColors?.[activeBarIndex]
+                                    ? l.pointColors[activeBarIndex]!
+                                    : l.color,
                               }))
                               .filter(
                                 (x): x is { key: string; label: string; val: number; color: string } =>
@@ -7590,7 +8001,12 @@ export function LightweightChartPanel({
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <span
                                   className="h-2.5 w-2.5 rounded-xs shrink-0"
-                                  style={{ backgroundColor: ind.color }}
+                                  style={{
+                                    backgroundColor:
+                                      ind.type === 'supertrend' && valueEntries[0]
+                                        ? valueEntries[0].color
+                                        : ind.color,
+                                  }}
                                 />
                                 <span className="font-semibold text-ink truncate">
                                   {formatIndicatorTitle(ind)}
@@ -7645,10 +8061,12 @@ export function LightweightChartPanel({
                                       </span>
                                     )}
                                     <span className="font-semibold" style={{ color: entry.color }}>
-                                      {entry.val.toLocaleString('en-IN', {
-                                        minimumFractionDigits: 2,
-                                        maximumFractionDigits: 2,
-                                      })}
+                                      {ind.type === 'volma'
+                                        ? formatCompactNumber(entry.val)
+                                        : entry.val.toLocaleString('en-IN', {
+                                            minimumFractionDigits: 2,
+                                            maximumFractionDigits: 2,
+                                          })}
                                     </span>
                                   </span>
                                 ))}

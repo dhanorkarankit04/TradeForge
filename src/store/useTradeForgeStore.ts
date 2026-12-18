@@ -2304,6 +2304,29 @@ export function useTradeForgeStore() {
           observed = snap.rvol;
           conditionMet = snap.rvol >= al.thresholdValue;
           reasonText = `RVOL ${snap.rvol.toFixed(2)}x >= ${al.thresholdValue}x`;
+        } else if (
+          al.conditionType === 'supertrend_up' ||
+          al.conditionType === 'supertrend_down' ||
+          al.conditionType === 'supertrend_change'
+        ) {
+          const stSeries = snap.series.supertrendDir;
+          const curDirStr = stSeries[stSeries.length - 1] ?? snap.supertrendDir;
+          const prevDirStr = stSeries[stSeries.length - 2] ?? curDirStr;
+          const curDir = curDirStr === 'bullish' ? -1 : 1;
+          const prevDir = prevDirStr === 'bullish' ? -1 : 1;
+          observed = snap.supertrend ?? snap.close;
+          if (al.conditionType === 'supertrend_up') {
+            conditionMet = prevDir > curDir;
+            reasonText = `The Supertrend value switched from Downtrend to Uptrend (₹${observed.toFixed(2)})`;
+          } else if (al.conditionType === 'supertrend_down') {
+            conditionMet = prevDir < curDir;
+            reasonText = `The Supertrend value switched from Uptrend to Downtrend (₹${observed.toFixed(2)})`;
+          } else {
+            conditionMet = prevDir !== curDir;
+            reasonText = `The Supertrend value switched from ${
+              curDir < 0 ? 'Downtrend to Uptrend' : 'Uptrend to Downtrend'
+            } (₹${observed.toFixed(2)})`;
+          }
         }
 
         if (!conditionMet) {

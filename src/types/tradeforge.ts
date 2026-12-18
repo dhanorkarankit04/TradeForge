@@ -199,6 +199,7 @@ export type NavViewId =
   | 'stock-research'
   | 'chart-studio'
   | 'seasonality'
+  | 'strategy-playbook'
   | 'strategy-library'
   | 'strategy-builder'
   | 'strategy-scanner'
@@ -763,7 +764,10 @@ export type AlertConditionType =
   | 'rsi_above'
   | 'rsi_below'
   | 'rvol_above'
-  | 'pattern_invalidation';
+  | 'pattern_invalidation'
+  | 'supertrend_up'
+  | 'supertrend_down'
+  | 'supertrend_change';
 
 export interface PriceAlert {
   id: string;

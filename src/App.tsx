@@ -22,6 +22,7 @@ import { Sidebar } from './components/Sidebar';
 import { StockResearchView } from './components/StockResearchView';
 import { StrategyBuilderView } from './components/StrategyBuilderView';
 import { StrategyLibraryView } from './components/StrategyLibraryView';
+import { StrategyPlaybookView } from './components/StrategyPlaybookView';
 import { StrategyScannerView } from './components/StrategyScannerView';
 import { TopBar } from './components/TopBar';
 import { TradePlannerView } from './components/TradePlannerView';
@@ -56,6 +57,7 @@ const VIEW_LABELS: Record<NavViewId, string> = {
   'stock-research': 'Stock Research',
   'chart-studio': 'Chart Studio',
   seasonality: 'Seasonality',
+  'strategy-playbook': 'Strategy Playbook',
   'strategy-library': 'Strategy Library',
   'strategy-builder': 'Strategy Builder',
   'strategy-scanner': 'Strategy Scanner',
@@ -391,6 +393,8 @@ export default function App() {
               onOpenChartStudio={openChartStudio}
             />
           )}
+
+          {activeView === 'strategy-playbook' && <StrategyPlaybookView />}
 
           {activeView === 'strategy-library' && (
             <StrategyLibraryView

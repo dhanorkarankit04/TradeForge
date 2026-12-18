@@ -1652,6 +1652,7 @@ export function SettingsView({ store }: { store: TradeForgeStore }) {
                       <option value="index-rebalance">Nifty 50/100/200/500 Index Changes</option>
                       <option value="chart-studio">Chart Studio</option>
                       <option value="screener">Stock Screener</option>
+                      <option value="strategy-playbook">Strategy Playbook &amp; Guide</option>
                       <option value="strategy-scanner">Strategy Scanner</option>
                       <option value="stock-research">Stock Research</option>
                       <option value="watchlists">Watchlists</option>

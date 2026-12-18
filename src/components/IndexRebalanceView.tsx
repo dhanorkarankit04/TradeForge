@@ -618,13 +618,9 @@ export function IndexRebalanceView({
                             </span>
                           </td>
                           <td className={`px-3 ${rowPad}`}>
-                            <button
-                              type="button"
-                              onClick={() => void handleNavigateStock(ev.symbol, 'research')}
-                              className="font-bold text-ink hover:text-primary text-left cursor-pointer"
-                            >
+                            <div className="font-bold text-ink select-text">
                               {ev.symbol}
-                            </button>
+                            </div>
                             <div className="text-[11px] text-ink-muted truncate max-w-[230px]">
                               {ev.companyName} · {ev.sector}
                             </div>
@@ -890,13 +886,9 @@ export function IndexRebalanceView({
                       <tr key={item.symbol} className="hover:bg-surface-secondary/40">
                         <td className={`px-4 ${rowPad} font-mono text-ink-muted`}>{idx + 1}</td>
                         <td className={`px-3 ${rowPad}`}>
-                          <button
-                            type="button"
-                            onClick={() => void handleNavigateStock(item.symbol, 'research')}
-                            className="font-bold text-ink hover:text-primary cursor-pointer"
-                          >
+                          <span className="font-bold text-ink select-text">
                             {item.symbol}
-                          </button>
+                          </span>
                         </td>
                         <td className={`px-3 ${rowPad} text-ink`}>{item.companyName}</td>
                         <td className={`px-3 ${rowPad} text-ink-muted`}>{item.sector}</td>
